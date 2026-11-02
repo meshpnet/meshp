@@ -28,13 +28,13 @@ func cmdSetControlURL(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("meshp set-control-url", flag.ContinueOnError)
 	socket := fs.String("socket", envOr("MESHP_SOCKET", agentapi.DefaultSocketPath), "meshpd's local socket")
 	network := fs.String("network", "",
-		"the network whose control plane moved; needed only when this device is in networks with different control planes")
+		"The network whose control plane moved; needed only when this device's networks have different ones")
 	positional, err := parseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(positional) != 1 {
-		return errors.New("usage: meshp set-control-url <url> [--network ID]")
+		return usageError(fs)
 	}
 
 	// Here as well as in the daemon, so a mistyped address is reported by the command that was

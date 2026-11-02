@@ -147,6 +147,10 @@ sudo meshp join <token>
 If anything ever refuses to connect on a device running meshp, `meshp doctor` says what is
 being blocked and why, and works on a machine with no internet access at all.
 
+`meshp --help` lists every command. `meshp <command> --help` says what one does, how it is
+typed and which flags it takes, and for a noun such as `meshp device --help`, which verbs it
+has.
+
 The control plane and the relay are deliberately not installed by that script: they need a
 database, a certificate, and decisions about who may reach them. Their unit files ship in
 the same archive, under `systemd/`.

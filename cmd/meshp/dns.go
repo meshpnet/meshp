@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -25,22 +24,6 @@ type dnsRecord struct {
 	Type  string `json:"type"`
 	Value string `json:"value"`
 	TTL   int    `json:"ttl_seconds"`
-}
-
-func cmdDNS(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: meshp dns <list|add|remove>")
-	}
-	switch args[0] {
-	case "list":
-		return cmdDNSList(ctx, args[1:])
-	case "add":
-		return cmdDNSAdd(ctx, args[1:])
-	case "remove":
-		return cmdDNSRemove(ctx, args[1:])
-	default:
-		return fmt.Errorf("unknown verb %q; meshp dns takes list, add or remove", args[0])
-	}
 }
 
 // dnsRecords reads a network's records.
@@ -106,7 +89,7 @@ func cmdDNSAdd(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(rest) != 2 {
-		return errors.New("usage: meshp dns add <name> <value> [--type A] [--network n]")
+		return usageError(fs)
 	}
 
 	client, cred, err := signedIn()
@@ -142,7 +125,7 @@ func cmdDNSRemove(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: meshp dns remove <name> [--network n]")
+		return usageError(fs)
 	}
 
 	client, cred, err := signedIn()

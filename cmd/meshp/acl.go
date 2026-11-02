@@ -39,26 +39,6 @@ type policyDoc struct {
 	Document  json.RawMessage `json:"document"`
 }
 
-func cmdACL(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: meshp acl <show|edit|test|apply|versions>")
-	}
-	switch args[0] {
-	case "show":
-		return cmdACLShow(ctx, args[1:])
-	case "edit":
-		return cmdACLEdit(ctx, args[1:])
-	case "apply":
-		return cmdACLApply(ctx, args[1:])
-	case "versions":
-		return cmdACLVersions(ctx, args[1:])
-	case "test":
-		return cmdACLTest(ctx, args[1:])
-	default:
-		return fmt.Errorf("unknown verb %q; meshp acl takes show, edit, test, apply or versions", args[0])
-	}
-}
-
 // livePolicy reads the document in force, and says so when there is none.
 //
 // A network with no policy is unfiltered rather than closed, which is a fact worth stating
@@ -189,7 +169,7 @@ func cmdACLApply(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: meshp acl apply <file> [--network n]")
+		return usageError(fs)
 	}
 
 	proposed, err := os.ReadFile(rest[0])
@@ -487,7 +467,7 @@ func cmdACLTest(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: meshp acl test <device> [--file p.json] [--network n]")
+		return usageError(fs)
 	}
 
 	client, cred, err := signedIn()

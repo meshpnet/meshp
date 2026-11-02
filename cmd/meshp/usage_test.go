@@ -30,7 +30,7 @@ func TestEveryCommandOfferedCanBeRun(t *testing.T) {
 			t.Errorf("the help offers %q and nothing dispatches it", name)
 			continue
 		}
-		if cmd.run == nil {
+		if cmd.run == nil && len(cmd.verbs) == 0 {
 			t.Errorf("%q is dispatched to nothing", name)
 		}
 	}

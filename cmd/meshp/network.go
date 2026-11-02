@@ -21,24 +21,6 @@ import (
 // on is not a fact about the deployment — two people signed into the same control plane are
 // each looking at their own — so it belongs beside their credential and not in the database.
 
-func cmdNetwork(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: meshp network <list|show|use|create>")
-	}
-	switch args[0] {
-	case "list":
-		return cmdNetworkList(ctx, args[1:])
-	case "show":
-		return cmdNetworkShow(ctx, args[1:])
-	case "use":
-		return cmdNetworkUse(ctx, args[1:])
-	case "create":
-		return cmdNetworkCreate(ctx, args[1:])
-	default:
-		return fmt.Errorf("unknown verb %q; meshp network takes list, show, use or create", args[0])
-	}
-}
-
 // allNetworks reads what this account can see.
 func allNetworks(ctx context.Context, client *cliapi.Client) ([]network, error) {
 	var body struct {
@@ -100,7 +82,7 @@ func cmdNetworkShow(ctx context.Context, args []string) error {
 	if len(rest) == 1 {
 		want = rest[0]
 	} else if len(rest) > 1 {
-		return errors.New("usage: meshp network show [<name>]")
+		return usageError(fs)
 	}
 
 	client, cred, err := signedIn()
@@ -203,7 +185,7 @@ func cmdNetworkUse(ctx context.Context, args []string) error {
 		return nil
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: meshp network use [<name>] [--clear]")
+		return usageError(fs)
 	}
 
 	client, _, err := signedIn()
@@ -233,7 +215,7 @@ func cmdNetworkCreate(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: meshp network create <slug> --pool 10.90.0.0/16 [--name x]")
+		return usageError(fs)
 	}
 	if *pools == "" {
 		// Refused rather than defaulted. An address pool decides what every device in this
