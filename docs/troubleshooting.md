@@ -340,6 +340,21 @@ header.
 mint another token, or change its owner's password. A token that could mint a token would
 survive its own revocation.
 
+## Watching devices from a script
+
+The layouts above are written for a person and will be reworded. Scripts, monitoring checks
+and fleet inventories should read the JSON instead:
+
+```bash
+sudo meshp status --json | jq '.memberships[]? | {network_id, connected, tunnel_up}'
+```
+
+`meshp status --json` prints exactly what `meshpd` reports over its socket — the
+`agentapi.Status` structure, with its own field names, nothing added and nothing redacted,
+because no private key material ever crosses that socket. `memberships` is `null` on a
+device that has joined nothing, hence the `[]?`. If `meshpd` cannot be asked, nothing is
+printed to stdout and the exit status is non-zero.
+
 ## Reporting a bug
 
 `sudo meshp doctor` output is the useful thing to include, plus `meshp status` and the

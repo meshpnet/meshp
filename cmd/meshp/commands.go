@@ -133,6 +133,9 @@ func init() {
 				"addresses, and the relay it reaches other devices through.\n\n" +
 				"A session and a tunnel are separate lines on purpose. A connected session means " +
 				"configuration is arriving; it says nothing about whether traffic can flow.\n\n" +
+				"--json prints what meshpd reported instead, as JSON, for scripts and monitoring. " +
+				"Parse that rather than this layout, which is written for people and will change. " +
+				"If meshpd cannot be asked, nothing is printed to stdout and it exits non-zero.\n\n" +
 				"Needs sudo, because meshpd's socket is owner-only unless it was started with " +
 				"--socket-group.",
 			run: cmdStatus,

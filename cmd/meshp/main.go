@@ -19,6 +19,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -120,6 +121,7 @@ func cmdStatus(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("meshp status", flag.ContinueOnError)
 	socket := fs.String("socket", envOr("MESHP_SOCKET", agentapi.DefaultSocketPath),
 		"meshpd's local socket")
+	asJSON := fs.Bool("json", false, "print what meshpd reported as JSON, for scripts")
 	if _, err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -127,6 +129,10 @@ func cmdStatus(ctx context.Context, args []string) error {
 	status, err := agentapi.NewClient(*socket, 15*time.Second).Status(ctx)
 	if err != nil {
 		return describeDaemonError(err, *socket)
+	}
+
+	if *asJSON {
+		return printStatusJSON(status)
 	}
 
 	if !status.Enrolled {
@@ -205,6 +211,21 @@ func cmdStatus(ctx context.Context, args []string) error {
 		fmt.Printf("    joined      %s\n", m.JoinedAt.Format(time.RFC3339))
 	}
 	return nil
+}
+
+// printStatusJSON prints the daemon's answer as it stands, for anything scripting against it
+// (#62).
+//
+// Exactly agentapi.Status: no field added, renamed or left out here. The struct is already
+// what crosses meshpd's socket, so it is an interface already, and a second shape for scripts
+// would be one more thing to keep in step with it. Nothing needs redacting either — Invariant 1
+// keeps private key material off that socket, so what arrives here is public by construction.
+func printStatusJSON(status agentapi.Status) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	// A control URL with a query string should read as it was typed, not as \u0026.
+	enc.SetEscapeHTML(false)
+	return enc.Encode(status)
 }
 
 // printRelay reports how this device reaches peers it has no direct path to.
