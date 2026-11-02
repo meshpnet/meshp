@@ -23,7 +23,7 @@ import (
 func cmdDown(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("meshp down", flag.ContinueOnError)
 	socket := fs.String("socket", envOr("MESHP_SOCKET", agentapi.DefaultSocketPath), "meshpd's local socket")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -56,7 +56,7 @@ func cmdDown(ctx context.Context, args []string) error {
 func cmdUp(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("meshp up", flag.ContinueOnError)
 	socket := fs.String("socket", envOr("MESHP_SOCKET", agentapi.DefaultSocketPath), "meshpd's local socket")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseFlags(fs, args); err != nil {
 		return err
 	}
 

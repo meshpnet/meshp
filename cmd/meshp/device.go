@@ -152,22 +152,6 @@ func listDevices(ctx context.Context, client *cliapi.Client, networkID string) (
 	return body.Devices, err
 }
 
-func cmdDevice(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: meshp device <list|revoke|forget>")
-	}
-	switch args[0] {
-	case "list":
-		return cmdDeviceList(ctx, args[1:])
-	case "revoke":
-		return cmdDeviceRevoke(ctx, args[1:])
-	case "forget":
-		return cmdDeviceForget(ctx, args[1:])
-	default:
-		return fmt.Errorf("unknown verb %q; meshp device takes list, revoke or forget", args[0])
-	}
-}
-
 func cmdDeviceList(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("meshp device list", flag.ContinueOnError)
 	wantNetwork := fs.String("network", "", "Which network, by slug or id")
@@ -221,7 +205,7 @@ func cmdDeviceRevoke(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: meshp device revoke <name|id> [--network n] [--reason why]")
+		return usageError(fs)
 	}
 
 	client, cred, err := signedIn()
@@ -272,7 +256,7 @@ func cmdDeviceForget(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: meshp device forget <name|id> [--network n]")
+		return usageError(fs)
 	}
 
 	client, cred, err := signedIn()
