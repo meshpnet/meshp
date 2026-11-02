@@ -32,9 +32,9 @@ type command struct {
 }
 
 // commands is every command meshp has. It is the only list of them: main dispatches from it,
-// and the top-level help, each command's --help and the usage line a command prints when its
-// arguments are wrong are all generated from it, so none of them can disagree with what runs.
-// Adding a noun or a verb is one entry here.
+// and the top-level help, each command's --help, the usage line a command prints when its
+// arguments are wrong and the shell completions are all generated from it, so none of them
+// can disagree with what runs. Adding a noun or a verb is one entry here.
 //
 // That is the point. This help used to advertise ten nouns and about thirty-seven verbs —
 // `device list`, `acl edit`, `token revoke` — none of which existed, each answering "not
@@ -381,6 +381,38 @@ func init() {
 						"working straight away. Revoking the one this machine signed in with signs " +
 						"you out here too. It asks first unless --yes is given.",
 					run: cmdTokenRevoke,
+				},
+			},
+		},
+		{
+			name: "completion",
+			help: "Print a script that completes meshp's commands in bash or zsh",
+			about: "Prints a script that completes meshp's commands, and a noun's verbs, when you " +
+				"press tab. It is generated from the same table as this help, so it offers what " +
+				"this binary has: a command added in a later version completes once that version " +
+				"prints the script.",
+			verbs: []command{
+				{
+					name: "bash",
+					help: "Print the completion script for bash",
+					about: "Prints a bash script that completes meshp's commands, and a noun's verbs. " +
+						"Load it into the shell you are in with:\n\n" +
+						"  source <(meshp completion bash)\n\n" +
+						"and into every shell by adding that line to ~/.bashrc. The bash macOS " +
+						"ships, 3.2, cannot source from <(...); there, use:\n\n" +
+						"  eval \"$(meshp completion bash)\"",
+					run: cmdCompletionBash,
+				},
+				{
+					name: "zsh",
+					help: "Print the completion script for zsh",
+					about: "Prints a zsh script that completes meshp's commands, and a noun's verbs, " +
+						"with what each one does beside it. Load it by adding this to ~/.zshrc, " +
+						"after the line that runs compinit:\n\n" +
+						"  source <(meshp completion zsh)\n\n" +
+						"Or save it as a file named _meshp in a directory on $fpath, and zsh loads " +
+						"it the first time it is needed.",
+					run: cmdCompletionZsh,
 				},
 			},
 		},
