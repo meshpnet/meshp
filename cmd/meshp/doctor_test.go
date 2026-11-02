@@ -14,7 +14,7 @@ import (
 )
 
 // capture runs report and returns what a person would see.
-func capture(t *testing.T, f findings) string {
+func capture(t *testing.T, f Findings) string {
 	t.Helper()
 	original := os.Stdout
 	r, w, err := os.Pipe()
@@ -37,7 +37,7 @@ func capture(t *testing.T, f findings) string {
 // Whoever is reading this is at a console on a machine that cannot reach anything, so the
 // exact commands have to be on the screen — they cannot look them up.
 func TestAStrandedMachineIsToldHowToFixItByHand(t *testing.T) {
-	out := capture(t, findings{locked: true, claimed: true})
+	out := capture(t, Findings{Blocking: true, DefaultRoute: true})
 
 	if !strings.Contains(out, startMeshpdCommand()) {
 		t.Errorf("missing %q\n  needed because: it is the thing to try first, which fixes "+
@@ -83,14 +83,14 @@ func TestAStrandedMachineIsToldHowToFixItByHand(t *testing.T) {
 // Only the parts that are actually installed. Telling someone to remove a table that is not
 // there teaches them the output is guesswork, and the next instruction gets ignored too.
 func TestOnlyTheRelevantUndoIsOffered(t *testing.T) {
-	lockOnly := capture(t, findings{locked: true})
+	lockOnly := capture(t, Findings{Blocking: true})
 	for _, command := range wglink.EgressUndo() {
 		if strings.Contains(lockOnly, command) {
-			t.Errorf("offered to undo routing that is not claimed: %q\n%s", command, lockOnly)
+			t.Errorf("offered to undo routing that is not DefaultRoute: %q\n%s", command, lockOnly)
 		}
 	}
 
-	routeOnly := capture(t, findings{claimed: true})
+	routeOnly := capture(t, Findings{DefaultRoute: true})
 	for _, command := range egresslock.Undo() {
 		if strings.Contains(routeOnly, command) {
 			t.Errorf("offered to remove a lock that is not installed: %q\n%s", command, routeOnly)
@@ -101,8 +101,8 @@ func TestOnlyTheRelevantUndoIsOffered(t *testing.T) {
 // A working full tunnel also refuses traffic. Reporting that as a fault would train people
 // to ignore this command on exactly the machines where it matters.
 func TestAWorkingFullTunnelIsNotAFault(t *testing.T) {
-	f := findings{locked: true, claimed: true, daemonUp: true, enrolled: true,
-		sessions: 1, interfaces: 1}
+	f := Findings{Blocking: true, DefaultRoute: true, MeshpdRunning: true, Enrolled: true,
+		LiveSessions: 1, InterfacesUp: 1}
 	if f.strandedEgress() {
 		t.Fatal("a healthy full tunnel was diagnosed as stranded")
 	}
@@ -122,7 +122,7 @@ func TestAWorkingFullTunnelIsNotAFault(t *testing.T) {
 // A device that is blocking and has no tunnel is a real situation and the worst one to be
 // silent about: nothing gets out at all, and the reason is not obvious from the outside.
 func TestALockedMachineWithNoTunnelSaysSo(t *testing.T) {
-	out := capture(t, findings{locked: true, claimed: true, daemonUp: true, enrolled: true})
+	out := capture(t, Findings{Blocking: true, DefaultRoute: true, MeshpdRunning: true, Enrolled: true})
 
 	if !strings.Contains(out, "No tunnel is up") {
 		t.Errorf("a device blocking with no tunnel did not say so:\n%s", out)
@@ -132,7 +132,7 @@ func TestALockedMachineWithNoTunnelSaysSo(t *testing.T) {
 // meshp not being the problem is an answer worth giving plainly. Someone runs this because
 // their network is broken, and "it is not us" saves them looking here.
 func TestAnIdleMachineSaysMeshpIsNotTheCause(t *testing.T) {
-	out := capture(t, findings{})
+	out := capture(t, Findings{})
 
 	if !strings.Contains(out, "not blocking anything") {
 		t.Errorf("a machine meshp is not touching was not told so:\n%s", out)
@@ -148,14 +148,14 @@ func TestAnIdleMachineSaysMeshpIsNotTheCause(t *testing.T) {
 func TestOnlyAStrandedMachineIsAFault(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		f    findings
+		f    Findings
 		want bool
 	}{
-		{"locked with no daemon", findings{locked: true}, true},
-		{"route claimed with no daemon", findings{claimed: true}, true},
-		{"healthy full tunnel", findings{locked: true, claimed: true, daemonUp: true}, false},
-		{"daemon down and nothing installed", findings{}, false},
-		{"running and idle", findings{daemonUp: true, enrolled: true}, false},
+		{"locked with no daemon", Findings{Blocking: true}, true},
+		{"route claimed with no daemon", Findings{DefaultRoute: true}, true},
+		{"healthy full tunnel", Findings{Blocking: true, DefaultRoute: true, MeshpdRunning: true}, false},
+		{"daemon down and nothing installed", Findings{}, false},
+		{"running and idle", Findings{MeshpdRunning: true, Enrolled: true}, false},
 	} {
 		if got := tc.f.strandedEgress(); got != tc.want {
 			t.Errorf("%s: strandedEgress = %v, want %v", tc.name, got, tc.want)
@@ -171,7 +171,7 @@ func TestOnlyAStrandedMachineIsAFault(t *testing.T) {
 // differently. Asserted through EgressUndo rather than against literals so that a platform
 // whose claim is made of routes rather than rules is checked as strictly.
 func TestTheUndoCommandsAreTypeableAsPrinted(t *testing.T) {
-	out := capture(t, findings{claimed: true})
+	out := capture(t, Findings{DefaultRoute: true})
 
 	for _, command := range wglink.EgressUndo() {
 		if !strings.Contains(out, command) {
@@ -234,7 +234,7 @@ func TestTheStartCommandIsForThisMachine(t *testing.T) {
 
 	// And it reaches both screens: the stranded one, and the one a machine with no meshp
 	// state shows. Those were separate literals before #66 and only one of them was fixed.
-	for _, f := range []findings{{locked: true, claimed: true}, {}} {
+	for _, f := range []Findings{{Blocking: true, DefaultRoute: true}, {}} {
 		if out := capture(t, f); !strings.Contains(out, command) {
 			t.Errorf("the start command is not on this screen:\n%s", out)
 		}

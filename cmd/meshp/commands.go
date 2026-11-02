@@ -156,6 +156,10 @@ func init() {
 				"whoever is reading cannot look them up.\n\n" +
 				"It exits non-zero only in that last case. A working full tunnel refuses traffic " +
 				"too, and that is not a fault.\n\n" +
+				"--json prints the findings as one object instead, for a fleet to alert on, and " +
+				"exits the same way. Its field names will not change. Alert on \"diagnosis\", " +
+				"which is one of:\n\n" +
+				diagnosisList() + "\n\n" +
 				"Run it with sudo. meshpd's socket is owner-only, and without sudo doctor is " +
 				"refused an answer and reports meshpd as not running.",
 			run: cmdDoctor,
