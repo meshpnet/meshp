@@ -355,6 +355,42 @@ because no private key material ever crosses that socket. `memberships` is `null
 device that has joined nothing, hence the `[]?`. If `meshpd` cannot be asked, nothing is
 printed to stdout and the exit status is non-zero.
 
+To learn that a laptop is refusing traffic before its owner does, alert on `meshp doctor
+--json`:
+
+```bash
+sudo meshp doctor --json | jq -r .diagnosis
+```
+
+```json
+{
+  "diagnosis": "full_tunnel",
+  "blocking": true,
+  "default_route": true,
+  "meshpd_running": true,
+  "enrolled": true,
+  "live_sessions": 1,
+  "interfaces_up": 1
+}
+```
+
+These field names are kept stable: fields may be added, and none will be renamed. The
+prose `meshp doctor` prints is not, so match on `diagnosis` and never on a sentence.
+
+| `diagnosis` | What it means |
+|---|---|
+| `stranded` | Refusing traffic, and `meshpd` is not running to undo it. The only fault: `doctor` exits non-zero for this and nothing else. |
+| `full_tunnel_down` | Sending everything through a tunnel that is not up, so nothing gets out. `meshpd` is running and restores it when it reaches its control plane. |
+| `full_tunnel` | Sending everything through the tunnel, on purpose. |
+| `not_running` | `meshpd` is not running, and nothing of meshp's is refusing traffic. |
+| `not_enrolled` | `meshpd` is running and this device is in no network. |
+| `idle` | meshp is not interfering with this machine's traffic. |
+
+Run it with `sudo`, or as a member of the group `meshpd` was started with `--socket-group`
+for. Without that the socket refuses the question, and `doctor` cannot yet tell a refusal
+from `meshpd` not running: it reports `meshpd_running: false`, and on a machine sending
+everything through its tunnel, a false `stranded`.
+
 ## Reporting a bug
 
 `sudo meshp doctor` output is the useful thing to include, plus `meshp status` and the
