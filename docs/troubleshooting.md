@@ -172,6 +172,17 @@ no relays configured: peers will know about each other and be unable to reach ea
 
 See [self-hosting](self-hosting.md#relays).
 
+If relays are configured, `GET /api/v1/relays` says whether each one is answering. The control
+plane asks every relay how it is (ADR-0036), and its log says why one does not:
+
+- **`a relay refused this control plane's status request`** — the relay's
+  `MESHP_RELAY_ISSUER_KEY` is not the public half of this control plane's
+  `MESHP_RELAY_SIGNING_KEY`. It refuses every device too; this is the same mismatch, caught
+  by something that is not a device. The relay's own log says what it objected to.
+- **`a relay did not answer a status request`** — it is down, the control plane cannot reach
+  its UDP ports, or it is older than the control plane and does not understand the question.
+  Only the first two stop devices using it.
+
 ## An agent will not connect to the control plane
 
 - **The control plane moved and this device was not told.** It keeps the address it joined

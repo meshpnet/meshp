@@ -230,6 +230,7 @@ type Relay struct {
 	State      string
 	CreatedAt  time.Time
 	LastSeenAt *time.Time
+	Sessions   *int32
 }
 
 type Role struct {

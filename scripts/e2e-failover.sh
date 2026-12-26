@@ -330,6 +330,34 @@ fi
 echo "  handshake completed through the relay"
 
 # ---------------------------------------------------------------------------
+# The relay, as the control plane sees it
+#
+# The relay's own count of the agents it holds, asked for by the control plane over the UDP
+# port the agents use and read back through the API an operator polls during a drain
+# (ADR-0036). Nothing short of the whole chain satisfies it: a control plane that never asked
+# leaves the relay "unknown" with no count, and a relay that did not understand the question
+# gives none either. Two at least, because the handshake above went through it.
+echo "waiting for the control plane to hear from the relay"
+relay_seen=0
+relay_sessions=""
+for _ in $(seq 1 45); do
+  api "${BASE}/api/v1/relays" >"$WORK/relays.out" 2>/dev/null || true
+  relay_sessions="$(sed -n 's/.*"sessions":\([0-9][0-9]*\).*/\1/p' "$WORK/relays.out")"
+  if grep -q '"health":"up"' "$WORK/relays.out" \
+      && [ -n "$relay_sessions" ] && [ "$relay_sessions" -ge 2 ]; then
+    relay_seen=1; break
+  fi
+  sleep 1
+done
+if [ "$relay_seen" != "1" ]; then
+  echo "--- relays ---" >&2; cat "$WORK/relays.out" >&2 || true
+  echo "--- relay ---" >&2; tail -20 "$RELAY_LOG" >&2
+  echo "--- control ---" >&2; grep -i "relay" "$CONTROL_LOG" | tail -20 >&2 || true
+  fail "the control plane never recorded the relay's own count of the agents on it"
+fi
+echo "  the relay reports ${relay_sessions} sessions to the control plane, and reads as up"
+
+# ---------------------------------------------------------------------------
 # Carrying a prefix
 
 echo "advertising a customer prefix"

@@ -31,13 +31,21 @@ table:group_members    — as above
 #
 # `relays` graduated in #128: it holds the deployment's relays, the state builder reads it on
 # every build, and an operator can drain one without a restart. That took the table off this
-# list, and this check works at table granularity — so what it can no longer see is that two
-# of that table's columns still have no reader.
+# list, and this check works at table granularity — so what it cannot see is which of that
+# table's columns have readers.
 #
-# `public_key` anticipates ADR-0017's relays-whose-keys-a-deployment-trusts, and the trust
-# runs the other way today: the control plane signs a capability and the relay verifies it
-# (ADR-0016), so nothing needs a relay's key. `region` is written by nothing and read by
-# nothing; no code chooses a relay by where it is.
+# `last_seen_at` has one now, and a writer: every control-plane replica asks each relay how it
+# is and records the answer beside a new `sessions` column, which is what lets the relays
+# listing say whether a relay is up and whether a drained one has emptied (ADR-0036).
+#
+# Two columns still have neither. `public_key` anticipates ADR-0017's
+# relays-whose-keys-a-deployment-trusts, and the trust still runs the other way: the control
+# plane signs and the relay verifies (ADR-0016), and relay health was built to keep it that way
+# — the control plane asks, with a credential the relay already knows how to check, so nothing
+# needs a relay's key. ADR-0036 names the one thing that would: signing the relay's answer,
+# which only matters against somebody on the path. `region` is written by nothing and read by
+# nothing; no code chooses a relay by where it is, and the relay queries no longer even select
+# it.
 #
 # Neither is exposed by the API, deliberately, which is the part worth keeping true. A column
 # nothing reads is a deferral; a column nothing reads that is nonetheless in a public response
