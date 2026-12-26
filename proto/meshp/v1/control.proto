@@ -282,6 +282,15 @@ message PacketFilter {
   repeated Rule inbound = 1;
   repeated Rule outbound = 2;
   bool default_deny = 3;
+
+  // True when the policy lets every device in the network reach this one on every protocol
+  // and port: the inbound half, which is the authoritative one, asks this device to refuse
+  // nothing a peer could send it. A host with no packet filter keeps such a policy without
+  // one — what is left is the outbound half, which fails fast and is never the boundary,
+  // because the destinations enforce it. So it is not a policy that host fails to apply
+  // (ADR-0033). Decided by the control plane from the document, not by the agent from the
+  // prefixes, which name only the devices that happened to exist when this was compiled.
+  bool admits_every_device = 4;
 }
 
 // The agent asks for a relay credential rather than the server pushing one (ADR-0017): the

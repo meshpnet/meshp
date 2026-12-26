@@ -1440,12 +1440,20 @@ func (x *DnsConfig) GetRecords() []*DnsConfig_Record {
 // only the rules it must enforce. Enforced at the destination so a compromised
 // client cannot bypass it (ADR-0007).
 type PacketFilter struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Inbound       []*PacketFilter_Rule   `protobuf:"bytes,1,rep,name=inbound,proto3" json:"inbound,omitempty"`
-	Outbound      []*PacketFilter_Rule   `protobuf:"bytes,2,rep,name=outbound,proto3" json:"outbound,omitempty"`
-	DefaultDeny   bool                   `protobuf:"varint,3,opt,name=default_deny,json=defaultDeny,proto3" json:"default_deny,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Inbound     []*PacketFilter_Rule   `protobuf:"bytes,1,rep,name=inbound,proto3" json:"inbound,omitempty"`
+	Outbound    []*PacketFilter_Rule   `protobuf:"bytes,2,rep,name=outbound,proto3" json:"outbound,omitempty"`
+	DefaultDeny bool                   `protobuf:"varint,3,opt,name=default_deny,json=defaultDeny,proto3" json:"default_deny,omitempty"`
+	// True when the policy lets every device in the network reach this one on every protocol
+	// and port: the inbound half, which is the authoritative one, asks this device to refuse
+	// nothing a peer could send it. A host with no packet filter keeps such a policy without
+	// one — what is left is the outbound half, which fails fast and is never the boundary,
+	// because the destinations enforce it. So it is not a policy that host fails to apply
+	// (ADR-0033). Decided by the control plane from the document, not by the agent from the
+	// prefixes, which name only the devices that happened to exist when this was compiled.
+	AdmitsEveryDevice bool `protobuf:"varint,4,opt,name=admits_every_device,json=admitsEveryDevice,proto3" json:"admits_every_device,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *PacketFilter) Reset() {
@@ -1495,6 +1503,13 @@ func (x *PacketFilter) GetOutbound() []*PacketFilter_Rule {
 func (x *PacketFilter) GetDefaultDeny() bool {
 	if x != nil {
 		return x.DefaultDeny
+	}
+	return false
+}
+
+func (x *PacketFilter) GetAdmitsEveryDevice() bool {
+	if x != nil {
+		return x.AdmitsEveryDevice
 	}
 	return false
 }
@@ -3561,11 +3576,12 @@ const file_meshp_v1_control_proto_rawDesc = "" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x14\n" +
 	"\x05value\x18\x03 \x01(\tR\x05value\x12\x1f\n" +
 	"\vttl_seconds\x18\x04 \x01(\rR\n" +
-	"ttlSeconds\"\xb8\x02\n" +
+	"ttlSeconds\"\xe8\x02\n" +
 	"\fPacketFilter\x125\n" +
 	"\ainbound\x18\x01 \x03(\v2\x1b.meshp.v1.PacketFilter.RuleR\ainbound\x127\n" +
 	"\boutbound\x18\x02 \x03(\v2\x1b.meshp.v1.PacketFilter.RuleR\boutbound\x12!\n" +
-	"\fdefault_deny\x18\x03 \x01(\bR\vdefaultDeny\x1a\x94\x01\n" +
+	"\fdefault_deny\x18\x03 \x01(\bR\vdefaultDeny\x12.\n" +
+	"\x13admits_every_device\x18\x04 \x01(\bR\x11admitsEveryDevice\x1a\x94\x01\n" +
 	"\x04Rule\x12!\n" +
 	"\fsrc_prefixes\x18\x01 \x03(\tR\vsrcPrefixes\x12!\n" +
 	"\fdst_prefixes\x18\x02 \x03(\tR\vdstPrefixes\x12\x1a\n" +

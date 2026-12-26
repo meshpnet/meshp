@@ -248,6 +248,25 @@ func (s *Server) handshake(ctx context.Context, conn *websocket.Conn) (*Session,
 		s.log.Warn("could not record session as connected", "membership_id", membershipID, "error", err)
 	}
 
+	// What the device says it can do, as of now. Every hello carries it and nothing kept it
+	// until ADR-0033, so a device enrolled by an older agent — which sent no capabilities at
+	// enrolment — was a device the control plane knew nothing about, however often it said.
+	// It is also how a change reaches the overview: an upgrade that brings a packet filter,
+	// or a host that lost the one it had.
+	//
+	// Not fatal, for RecordSessionConnected's reason. Absent from a hello is left alone
+	// rather than written as "nothing", which would erase what the device said last.
+	if caps := hello.GetCapabilities(); caps != nil {
+		if encoded, err := store.EncodeCapabilities(caps); err != nil {
+			s.log.Warn("could not encode what this device can do", "membership_id", membershipID, "error", err)
+		} else if _, err := s.store.Queries().UpdateDeviceCapabilities(ctx, dbgen.UpdateDeviceCapabilitiesParams{
+			ID:           membership.DeviceID,
+			Capabilities: encoded,
+		}); err != nil {
+			s.log.Warn("could not record what this device can do", "membership_id", membershipID, "error", err)
+		}
+	}
+
 	s.log.Info("control channel established",
 		"session", sess.ID,
 		"membership_id", membershipID,

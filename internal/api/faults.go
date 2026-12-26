@@ -35,6 +35,10 @@ const (
 	faultNeverApplied = "never_applied"
 	// faultTunnelNeverCarried is a data plane with peers and no handshake, ever.
 	faultTunnelNeverCarried = "tunnel_never_carried"
+	// faultPolicyUnenforced is a device the policy asks to refuse traffic, which has said it
+	// cannot enforce a packet filter (ADR-0033). Named after the capability, as the refusals
+	// at enrolment and at publishing are, so the three read as one rule.
+	faultPolicyUnenforced = codePacketFilterRequired
 
 	// faultNoAdvertisers is a route group nobody offers to carry.
 	faultNoAdvertisers = "no_advertisers"
@@ -65,6 +69,18 @@ func deviceFaults(d store.OverviewDevice, live *session.Connected, connectedElse
 	faults := make([]Fault, 0, 2)
 	if d.State != "active" {
 		return faults
+	}
+
+	// First, because it is the reason for whatever the device says next: a device in this
+	// state reports `filter` unapplied, and that sentence alone sends somebody to look at the
+	// device rather than at the policy or the placement, which is where the fix is.
+	if d.PolicyUnenforced {
+		faults = append(faults, Fault{
+			Code: faultPolicyUnenforced,
+			Message: "the policy limits what may reach this device and it cannot enforce a packet " +
+				"filter (packet_filter: false), so nothing enforces that here; give it a rule from " +
+				"\"*\" on every protocol and port, or move it to another network",
+		})
 	}
 
 	if len(d.Unapplied) > 0 {

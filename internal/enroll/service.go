@@ -18,6 +18,7 @@ import (
 	"github.com/meshpnet/meshp/internal/keys"
 	"github.com/meshpnet/meshp/internal/store"
 	dbgen "github.com/meshpnet/meshp/internal/store/gen"
+	meshpv1 "github.com/meshpnet/meshp/proto/gen/meshp/v1"
 )
 
 var (
@@ -42,6 +43,12 @@ var (
 	// of the same device: sharing one would let two networks recognise the same
 	// device by its key (Invariant 19).
 	ErrWireGuardKeyInUse = errors.New("enroll: that WireGuard key is already in use; generate a fresh one for each network")
+
+	// ErrPacketFilterRequired means the network's policy limits what may reach this device and
+	// the device has said it cannot enforce a packet filter (ADR-0033). Placing it would give
+	// the network a policy that holds everywhere except here, and nothing would say so until
+	// somebody read the agent's log.
+	ErrPacketFilterRequired = errors.New("enroll: this network's policy needs a packet filter on this device, and it has none")
 )
 
 // Service performs enrolment against the database.
@@ -122,7 +129,11 @@ type RedeemRequest struct {
 	OS           string
 	OSVersion    string
 	AgentVersion string
-	Capabilities map[string]any
+
+	// Capabilities is what the device says it can do. Nil from an agent older than the
+	// field, which leaves whatever the device last said — and for a new device, nothing —
+	// rather than recording a claim it never made.
+	Capabilities *meshpv1.AgentCapabilities
 
 	// SourceIP is recorded in the audit trail. Optional.
 	SourceIP *netip.Addr
@@ -273,6 +284,30 @@ func (s *Service) Redeem(ctx context.Context, req RedeemRequest) (RedeemResult, 
 			return err
 		}
 
+		// Whether this device can keep the network's policy (ADR-0033), asked once it is in
+		// the network as far as this transaction can see — so the question is the same one
+		// publishing and the overview ask, rather than a second rule about a device that is
+		// not there yet.
+		//
+		// After the bump, which locks the network's row: a policy being published at the same
+		// moment either committed before that lock was granted, and is read here, or is still
+		// waiting for it, and will see this device when it gets it. Asked before it, a laptop
+		// with no filter could join under a policy that was refused nowhere.
+		//
+		// Only for a device that has said it cannot filter. One that can, or that has never
+		// said, has nothing to be refused for, and has no reason to pay for reading a policy.
+		if can, known := store.CanFilter(device.Capabilities); known && !can {
+			unenforced, err := store.UnenforcedIn(ctx, q, tok.NetworkID)
+			if err != nil {
+				return err
+			}
+			for _, u := range unenforced {
+				if u.MembershipID == membership.ID {
+					return ErrPacketFilterRequired
+				}
+			}
+		}
+
 		// And every other network this device is already in, because what they should send
 		// it has just changed.
 		//
@@ -357,23 +392,36 @@ func (s *Service) Redeem(ctx context.Context, req RedeemRequest) (RedeemResult, 
 // without transferring ownership. For a managed service provider that is exactly
 // right: the technician's laptop belongs to the provider, not to each customer.
 func (s *Service) upsertDevice(ctx context.Context, q *dbgen.Queries, tok dbgen.EnrollmentToken, req RedeemRequest) (dbgen.Device, error) {
+	capabilities, err := store.EncodeCapabilities(req.Capabilities)
+	if err != nil {
+		return dbgen.Device{}, err
+	}
+
 	device, err := q.GetDeviceByIdentityKey(ctx, req.IdentityPublicKey)
 	switch {
 	case err == nil:
 		if device.RevokedAt != nil {
 			return dbgen.Device{}, ErrDeviceRevoked
 		}
-		return device, nil
+		if req.Capabilities == nil {
+			// An older agent, saying nothing: what this device said last still stands.
+			return device, nil
+		}
+		// The same device saying what it can do now, which is what the placement about to
+		// happen has to be decided on. A laptop that joined its first network before an
+		// upgrade, or before nftables was removed, is not the laptop joining this one.
+		updated, err := q.UpdateDeviceCapabilities(ctx, dbgen.UpdateDeviceCapabilitiesParams{
+			ID:           device.ID,
+			Capabilities: capabilities,
+		})
+		if err != nil {
+			return dbgen.Device{}, fmt.Errorf("enroll: recording what this device can do: %w", err)
+		}
+		return updated, nil
 	case !store.IsNotFound(err):
 		return dbgen.Device{}, fmt.Errorf("enroll: looking up device: %w", err)
 	}
 
-	capabilities := []byte("{}")
-	if len(req.Capabilities) > 0 {
-		if encoded, err := json.Marshal(req.Capabilities); err == nil {
-			capabilities = encoded
-		}
-	}
 	name := req.Name
 	if name == "" {
 		name = req.Hostname

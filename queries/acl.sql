@@ -52,12 +52,19 @@ RETURNING id, network_id, version, document, is_active, created_at;
 -- The same scoping as the peer list: active memberships of unrevoked devices only. A
 -- policy that resolved a tag to a revoked device would put its address in every other
 -- device's filter, granting access to something that is no longer in the network.
+--
+-- The device's name and what it says it can do come too, for the one question asked of
+-- exactly this set besides compiling it: which of these devices does the policy ask to
+-- enforce something it has said it cannot (ADR-0033). The same query rather than a second
+-- one, so "the devices a policy applies to" has one definition.
 SELECT
     m.id            AS membership_id,
     m.address_v4,
     m.address_v6,
     m.tags,
-    k.public_key    AS wireguard_public_key
+    k.public_key    AS wireguard_public_key,
+    d.name          AS device_name,
+    d.capabilities
 FROM device_network_memberships m
 JOIN wireguard_keys k ON k.membership_id = m.id AND k.state = 'current'
 JOIN devices d        ON d.id = m.device_id

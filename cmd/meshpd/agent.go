@@ -746,6 +746,10 @@ func (a *agent) Join(ctx context.Context, req agentapi.JoinRequest) (agentapi.Jo
 		Hostname:     hostname(),
 		OS:           runtime.GOOS,
 		AgentVersion: version.Version(),
+		// The same claim every session hello makes, made here so the placement can be
+		// refused rather than discovered (ADR-0033). Probed, not assumed: ensureFilter is
+		// what the reconciler will be given, so this is the filter that would enforce.
+		Capabilities: sessionclient.Capabilities(a.ensureFilter() != nil),
 	})
 	if err != nil {
 		return agentapi.JoinResponse{}, err
