@@ -47,10 +47,11 @@ func TestAWinTunAdapterComesUpAndIsObservedBack(t *testing.T) {
 	key := genWindowsKey(t)
 	addr := netip.MustParsePrefix("100.90.77.1/32")
 	via := netip.MustParsePrefix("100.90.77.0/24")
+	port := freeUDPPort(t)
 
 	plan := wgplan.Plan{Ops: []wgplan.Op{
 		{Kind: wgplan.CreateDevice, Device: wgplan.Device{MTU: 1380}},
-		{Kind: wgplan.SetDevice, Device: wgplan.Device{PrivateKey: key, ListenPort: 51899, MTU: 1380}},
+		{Kind: wgplan.SetDevice, Device: wgplan.Device{PrivateKey: key, ListenPort: port, MTU: 1380}},
 		{Kind: wgplan.AddAddress, Prefix: addr},
 		{Kind: wgplan.BringUp},
 		{Kind: wgplan.AddRoute, Prefix: via},
@@ -73,8 +74,8 @@ func TestAWinTunAdapterComesUpAndIsObservedBack(t *testing.T) {
 	if !obs.Up {
 		t.Error("the adapter was brought up and is down")
 	}
-	if obs.ListenPort != 51899 {
-		t.Errorf("listen port = %d, want 51899", obs.ListenPort)
+	if obs.ListenPort != port {
+		t.Errorf("listen port = %d, want %d", obs.ListenPort, port)
 	}
 	if obs.PrivateKey != key {
 		t.Error("the private key that came back is not the one that went in; wgctrl is not " +
@@ -116,7 +117,7 @@ func TestApplyingTheSamePlanTwiceIsQuietOnWindows(t *testing.T) {
 	via := netip.MustParsePrefix("100.90.78.0/24")
 	plan := wgplan.Plan{Ops: []wgplan.Op{
 		{Kind: wgplan.CreateDevice, Device: wgplan.Device{MTU: 1380}},
-		{Kind: wgplan.SetDevice, Device: wgplan.Device{PrivateKey: genWindowsKey(t), ListenPort: 51898, MTU: 1380}},
+		{Kind: wgplan.SetDevice, Device: wgplan.Device{PrivateKey: genWindowsKey(t), ListenPort: freeUDPPort(t), MTU: 1380}},
 		{Kind: wgplan.AddAddress, Prefix: addr},
 		{Kind: wgplan.BringUp},
 		{Kind: wgplan.AddRoute, Prefix: via},
