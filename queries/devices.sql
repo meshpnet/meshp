@@ -17,6 +17,19 @@ SELECT * FROM devices WHERE id = $1;
 SELECT * FROM devices
 WHERE identity_public_key = $1;
 
+-- name: UpdateDeviceCapabilities :one
+-- Record what a device says it can do, as it last said it.
+--
+-- Written on enrolment and on every session hello, because it changes: an agent upgraded to
+-- a build with a packet filter on its platform can enforce a policy it could not, and a
+-- host whose nftables was removed cannot enforce one it could. What the control plane
+-- refuses and reports is decided from this (ADR-0033), so it has to be what the device said
+-- most recently rather than what it said the day it joined.
+UPDATE devices
+SET capabilities = $2, updated_at = now()
+WHERE id = $1
+RETURNING *;
+
 -- name: CreateMembership :one
 INSERT INTO device_network_memberships (
     device_id, network_id, interface_name, address_v4, address_v6, tags, dns_label

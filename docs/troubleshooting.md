@@ -179,6 +179,26 @@ See [self-hosting](self-hosting.md#relays).
 - **`/readyz` is the right thing to check**, not `/healthz`: it reports the database and the
   schema, so it answers "can this serve agents" rather than "is the process alive".
 
+## `packet_filter_required`
+
+A device that cannot enforce a packet filter — any macOS or Windows device today
+([what each platform can do](platforms.md)), or a Linux host without a working nftables — was
+refused a place in a network, or a policy was refused because such a device is already there.
+The overview reports the same code against a device that got there anyway.
+
+The policy limits what may reach that device, and nothing on it would enforce the limit: every
+device in a network is sent every other, so a device with no filter admits all of them, on
+everything (ADR-0033). Two ways out, and there is deliberately no third:
+
+- **Say what is true in the policy.** A rule from `"*"` to the device, with no protocol or ports,
+  is the one policy it keeps. The servers it reaches still enforce what reaches them.
+
+  ```json
+  {"src": ["*"], "dst": ["tag:laptop"]}
+  ```
+
+- **Move the device** to a network whose policy does not depend on it.
+
 ## A route group is not being carried
 
 `meshp status` names the components that did not converge. Common causes:

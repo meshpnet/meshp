@@ -79,6 +79,10 @@ func Compile(doc Document, self Device, peers []Device) (*meshpv1.PacketFilter, 
 		// The whole point. Anything no rule permits is dropped, which is what makes the
 		// language allow-only and order-independent.
 		DefaultDeny: true,
+		// Said beside the rules rather than left to be inferred from them, because the
+		// rules cannot say it: they name the devices that exist now, and this is about
+		// every device there will be (ADR-0033).
+		AdmitsEveryDevice: doc.AdmitsEveryDeviceTo(self),
 	}
 
 	selfPrefixes := sortedPrefixes(self.Addresses)
@@ -121,6 +125,41 @@ func Compile(doc Document, self Device, peers []Device) (*meshpv1.PacketFilter, 
 	}
 
 	return filter, nil
+}
+
+// AdmitsEveryDeviceTo reports whether this policy lets every device in the network reach d
+// on every protocol and port — whether it says anything at all about d as a destination.
+//
+// The question a device with no packet filter turns on (ADR-0033). Such a device admits
+// everything that reaches it, so the only policies it keeps are ones that ask it to refuse
+// nothing; any other policy names a restriction at d that nothing on d enforces. Peers are
+// not narrowed by the policy either — every device is sent every other (ADR-0008 has not
+// arrived) — so there is no coarser enforcement to fall back to: it is this or nothing.
+//
+// Answered from the document rather than from a compiled filter, deliberately. A filter
+// names the devices that existed when it was compiled, so "every source prefix is a device"
+// is true of a rule from tag:admin until the first device without the tag joins. A rule
+// whose source is "*" is true of every device there will ever be, which is what makes the
+// answer stable across enrolments — and why it is the one spelling this accepts. A literal
+// 0.0.0.0/0 would also admit every device; it is refused here rather than reasoned about,
+// so the refusal this feeds can say exactly what to write.
+func (d Document) AdmitsEveryDeviceTo(dev Device) bool {
+	for _, rule := range d.Rules {
+		// Every protocol, and so every port: a validated rule names ports only for tcp or
+		// udp, so "any" is never narrowed by them.
+		if rule.CanonicalProtocol() != ProtoAny {
+			continue
+		}
+		if !matchesAny(dev, rule.Dst) {
+			continue
+		}
+		for _, src := range rule.Src {
+			if src.IsEverything() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // matchesAny reports whether any selector picks this device.

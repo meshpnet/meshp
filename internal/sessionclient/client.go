@@ -173,13 +173,33 @@ type Options struct {
 	// CanFilter is whether this host can enforce a packet filter.
 	//
 	// Reported honestly and never optimistically. The control plane refuses to place a
-	// device that cannot enforce into a network whose policy needs port-level rules rather
-	// than silently degrading (ADR-0007), so a build that claimed more than it can do would
-	// turn a refusal an operator can see into a network that quietly does not enforce.
+	// device that cannot enforce into a network whose policy limits what may reach it, and
+	// reports one that is there anyway (ADR-0033), so a build that claimed more than it can
+	// do would turn a refusal an operator can see into a network that quietly does not
+	// enforce.
 	CanFilter bool
 
 	HTTPClient *http.Client
 	Log        *slog.Logger
+}
+
+// Capabilities is what this build says it can do, given whether the host can filter.
+//
+// One function for the two places a device says it: the hello on every session, and the
+// enrolment that places it in a network to begin with (ADR-0033). Two literals would be two
+// claims, and the day they disagreed the control plane would decide a placement on one and
+// report on the other.
+func Capabilities(canFilter bool) *meshpv1.AgentCapabilities {
+	return &meshpv1.AgentCapabilities{
+		// Reported honestly: a control plane told otherwise would make decisions on the
+		// strength of things this agent cannot do.
+		Ipv6:               true,
+		LocalFailover:      false,
+		PacketFilter:       canFilter,
+		SplitDns:           false,
+		CanEgress:          false,
+		CanAdvertiseRoutes: false,
+	}
 }
 
 // Client maintains one control-channel session.
@@ -539,17 +559,7 @@ func (c *Client) RunOnce(ctx context.Context, applier Applier) error {
 			// empty set and leave the agent quietly missing every peer it knew about, at a
 			// version that says it is current.
 			AppliedStateVersion: c.appliedVersion(),
-			Capabilities: &meshpv1.AgentCapabilities{
-				// Reported honestly: this build has no WireGuard, no filter and no
-				// traversal, and a control plane told otherwise would make decisions on
-				// the strength of things this agent cannot do.
-				Ipv6:               true,
-				LocalFailover:      false,
-				PacketFilter:       c.opts.CanFilter,
-				SplitDns:           false,
-				CanEgress:          false,
-				CanAdvertiseRoutes: false,
-			},
+			Capabilities:        Capabilities(c.opts.CanFilter),
 		}},
 	}
 	if err := writeClientMessage(sessionCtx, conn, hello); err != nil {

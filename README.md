@@ -34,8 +34,9 @@ device being removed, so a machine that is switched off or hostile is out just t
 
 Policy works on Linux: an ACL document published to a network compiles per device and
 is enforced by nftables at the destination (ADR-0007). A network with no policy is
-unfiltered, and a host that cannot enforce says so rather than accepting a policy and
-ignoring it.
+unfiltered. A host that cannot enforce one is refused a place in a network whose policy
+would need it to, and a policy that would need it is refused publication, rather than either
+being accepted and ignored (ADR-0033).
 
 The control plane serves TLS, from a certificate you supply or one it obtains from
 Let's Encrypt, and agents refuse a plaintext control URL to anything but loopback.
