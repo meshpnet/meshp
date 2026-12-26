@@ -338,7 +338,9 @@ for d in /usr/bin /bin /usr/sbin /sbin; do
   for f in "$d"/*; do
     n="${f##*/}"
     case "$n" in openssl*) continue ;; esac
-    [ -e "${bare}/${n}" ] || ln -s "$f" "${bare}/${n}"
+    # -L as well: -e follows a link, so one that points nowhere looks absent, and linking it
+    # again from /bin after /usr/bin fails. GitHub's Linux image ships one (grub-ntldr-img).
+    [ -e "${bare}/${n}" ] || [ -L "${bare}/${n}" ] || ln -s "$f" "${bare}/${n}"
   done
 done
 refused "a release, on a machine with no openssl," "$UNDER_TEST" PATH="$bare" MESHP_VERSION="$VERSION"
