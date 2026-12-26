@@ -467,6 +467,25 @@ func (l *darwinLink) resolve(name string) (string, bool, error) {
 	return real, true, nil
 }
 
+// KernelName is the utun behind one of meshp's labels.
+//
+// The translation resolve already makes for everything in this file, offered to the callers
+// outside it that talk to the kernel: the egress lock names an interface in a pf rule, and pf
+// will load a rule naming meshp0 and match nothing with it (#248).
+func (l *darwinLink) KernelName(name string) (string, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	real, ok, err := l.resolve(name)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", fmt.Errorf("wglink: %s has no interface behind it", name)
+	}
+	return real, nil
+}
+
 // interfaceExists reports whether the kernel still has an interface by this name.
 //
 // A predicate rather than an error check at the call site, because the answer there is not

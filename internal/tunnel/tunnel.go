@@ -212,6 +212,9 @@ type EgressLock interface {
 	// ApplyLock makes the host refuse egress that does not go through the tunnel. An empty
 	// interface name removes it, which is the only way it comes off: these rules are system
 	// state and outlive the process on purpose (ADR-0011).
+	//
+	// iface is the kernel's name for the tunnel (wglink.Link.KernelName), not meshp's — they
+	// differ on macOS, and a lock passing traffic on meshp's name passes nothing (#248).
 	ApplyLock(ctx context.Context, iface string, endpoints []netip.AddrPort, excluded []netip.Prefix, preventDNSLeaks bool) error
 }
 
@@ -252,6 +255,10 @@ type Filter interface {
 // asked for a default route reports the group unhonoured rather than half-claiming it.
 type Egress interface {
 	// Claim sends everything except the tunnel's own packets through the tunnel.
+	//
+	// iface is the kernel's name for the tunnel (wglink.Link.KernelName), as it is for the
+	// lock. macOS's router also resolves a label itself, which is older than this contract and
+	// costs nothing when it is handed the real name.
 	//
 	// The carve-out is passed rather than left to the implementation, which it was until
 	// macOS needed it. Linux recognises the tunnel's own packets by a firewall mark and so

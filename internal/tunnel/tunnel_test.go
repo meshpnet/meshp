@@ -29,6 +29,11 @@ type fakeLink struct {
 	tunnelAddresses    []netip.Prefix
 	tunnelAddressesErr error
 
+	// kernelNames is what the operating system calls an interface, where that is not meshp's
+	// name — macOS's utunN behind meshp0. Absent means the same, as on Linux and Windows.
+	kernelNames   map[string]string
+	kernelNameErr error
+
 	observed wgplan.Observed
 	applied  []wgplan.Op
 	kind     wglink.Kind
@@ -127,6 +132,19 @@ func (f *fakeLink) Kind(string) (wglink.Kind, error) { return f.kind, nil }
 func (f *fakeLink) TunnelAddresses() ([]netip.Prefix, error) {
 	return f.tunnelAddresses, f.tunnelAddressesErr
 }
+
+// KernelName answers as a platform would: the mapped name where one is set, the name itself
+// where none is.
+func (f *fakeLink) KernelName(name string) (string, error) {
+	if f.kernelNameErr != nil {
+		return "", f.kernelNameErr
+	}
+	if real, ok := f.kernelNames[name]; ok {
+		return real, nil
+	}
+	return name, nil
+}
+
 func (f *fakeLink) Close() error { f.closed = true; return nil }
 
 func (f *fakeLink) count(kind wgplan.OpKind) int {

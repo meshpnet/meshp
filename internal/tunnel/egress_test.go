@@ -54,6 +54,47 @@ func TestTheLockGoesOnBeforeTheRouteIsClaimed(t *testing.T) {
 	}
 }
 
+// The lock and the router are handed the kernel's name for the tunnel, not meshp's.
+//
+// #248: on macOS meshp0 is a label for a utunN, and the lock was handed the label. pf loaded
+// `pass out quick on meshp0`, matched nothing with it, and a laptop failing closed refused
+// every packet its claim routed into the tunnel. The router had been handed the same label in
+// #200. Asserted on every platform with a link that answers the way macOS does, because the
+// root test that sends packets through the real lock only runs on one.
+func TestTheLockAndTheRouterAreGivenTheKernelsNameForTheTunnel(t *testing.T) {
+	r, _, _, order := withEgress(t)
+	r.link.(*fakeLink).kernelNames = map[string]string{"meshp0": "utun7"}
+
+	if _, err := r.Apply(context.Background(), egressState(1)); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(*order, ", "); got != "lock utun7, claim utun7" {
+		t.Errorf("got %q, want the lock and the claim both on utun7.\n"+
+			"meshp0 is meshp's name; a firewall rule or a route naming it names nothing on "+
+			"macOS, and the lock's catch-all then refuses everything the tunnel carries", got)
+	}
+}
+
+// A tunnel the link cannot name is not claimed, and nothing is locked on its behalf.
+//
+// The alternative is passing meshp's name through and hoping, which is #248 exactly.
+func TestATunnelTheLinkCannotNameIsNotClaimed(t *testing.T) {
+	r, filter, router, _ := withEgress(t)
+	r.link.(*fakeLink).kernelNameErr = errors.New("meshp0 has no interface behind it")
+
+	unapplied, err := r.Apply(context.Background(), egressState(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slicesContain(unapplied, "egress") {
+		t.Errorf("unapplied = %v, want egress reported", unapplied)
+	}
+	if len(filter.locks) != 0 || len(router.events) != 0 {
+		t.Errorf("locked %v and claimed %v for a tunnel nothing could name",
+			filter.locks, router.events)
+	}
+}
+
 // And the reverse on the way out. A lock still in place with the route gone refuses
 // everything and the machine has no network.
 func TestTheRouteIsReleasedBeforeTheLockComesOff(t *testing.T) {
