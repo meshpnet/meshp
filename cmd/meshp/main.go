@@ -8,17 +8,18 @@
 // local socket. Nothing here generates or stores key material: that belongs to the
 // privileged process, not to whoever happens to run the CLI.
 //
-// Today it does seven things, all of them about this device: signing in, enrolling,
-// bringing the tunnel up and down, and reporting. Everything an administrator does to a
-// network is on the HTTP API and reachable from the web interface, and not from here yet
-// — ADR-0032 makes closing that a commitment rather than an intention, and says the
-// grammar it will follow when it does: noun then verb, `meshp device list`, in one flat
-// namespace where what a caller may do is decided by the permissions on their token
-// rather than by which subcommand tree they found.
+// Two kinds of command share the name. The bare verbs — join, up, down, status, doctor —
+// are about this device and talk to meshpd. The nouns — device, network, user, role, acl,
+// dns, route-group, relay, token — administer a control plane over its HTTP API with the
+// credential `meshp login` keeps (ADR-0031), as a client of that API and nothing more
+// (ADR-0032). Noun then verb, `meshp device list`, in one flat namespace where what a
+// caller may do is decided by the permissions on their token rather than by which
+// subcommand tree they found.
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -32,103 +33,6 @@ import (
 	"github.com/meshpnet/meshp/internal/controlurl"
 	"github.com/meshpnet/meshp/internal/version"
 )
-
-// command is one thing this binary does.
-type command struct {
-	name string
-	// args summarises the positional arguments, shown after the name in the help.
-	args string
-	help string
-	run  func(context.Context, []string) error
-}
-
-// commands is every command meshp has. It is the only list of them: main dispatches from
-// it and the help is generated from it, so the two cannot disagree.
-//
-// That is the point. This help used to advertise ten nouns and about thirty-seven verbs —
-// `device list`, `acl edit`, `token revoke` — none of which existed, each answering "not
-// implemented yet" when anybody took it up. A help text is a promise, and one that lists
-// what somebody intends to build makes the gap invisible by describing it as closed
-// (ADR-0032 §4). What is coming is in the decision records and in issues, which is where a
-// roadmap belongs.
-var commands = []command{
-	{name: "login", help: "Authenticate against a control plane", run: cmdLogin},
-	{name: "logout", help: "Forget the credential here, and offer to revoke it", run: cmdLogout},
-	{name: "join", args: "<token>", help: "Enrol this device into a network", run: cmdJoin},
-	{
-		name: "set-control-url", args: "<url>",
-		help: "Point this device at its control plane's new address",
-		run:  cmdSetControlURL,
-	},
-	{name: "up", help: "Bring the tunnel up", run: cmdUp},
-	{name: "down", help: "Take the tunnel down", run: cmdDown},
-	{name: "status", help: "Show connection, peers and active routes", run: cmdStatus},
-	{name: "doctor", help: "Collect a diagnostic bundle for a bug report", run: cmdDoctor},
-	{
-		name: "device", args: "<list|revoke|forget>",
-		help: "List the devices in a network, take one out, or erase it",
-		run:  cmdDevice,
-	},
-	{
-		name: "network", args: "<list|show|use|create>",
-		help: "See the networks this account reaches, and choose which one commands act on",
-		run:  cmdNetwork,
-	},
-	{
-		name: "acl", args: "<show|edit|test|apply|versions>",
-		help: "Read and publish a network's access policy",
-		run:  cmdACL,
-	},
-	{
-		name: "dns", args: "<list|add|remove>",
-		help: "The names an administrator writes down, beyond the ones devices resolve",
-		run:  cmdDNS,
-	},
-	{
-		name: "token", args: "<list|create|revoke>",
-		help: "API tokens you hold, which is what 'meshp login' mints",
-		run:  cmdToken,
-	},
-}
-
-// lookup finds a command by name.
-func lookup(name string) (command, bool) {
-	for _, c := range commands {
-		if c.name == name {
-			return c, true
-		}
-	}
-	return command{}, false
-}
-
-// usageText renders the help from the commands that exist.
-func usageText() string {
-	var b strings.Builder
-	b.WriteString("meshp — private mesh networking\n\nUsage:\n  meshp <command> [flags]\n\nCommands:\n")
-	// Width from the widest thing being shown rather than a number chosen once. A command
-	// whose arguments push it past a fixed column does not misalign the rest of the list.
-	rows := make([][2]string, 0, len(commands)+2)
-	for _, c := range commands {
-		invocation := c.name
-		if c.args != "" {
-			invocation += " " + c.args
-		}
-		rows = append(rows, [2]string{invocation, c.help})
-	}
-	width := 0
-	for _, r := range rows {
-		if len(r[0]) > width {
-			width = len(r[0])
-		}
-	}
-	for _, r := range rows {
-		fmt.Fprintf(&b, "  %-*s  %s\n", width, r[0], r[1])
-	}
-	b.WriteString("\nFlags:\n")
-	fmt.Fprintf(&b, "  %-*s  %s\n", width, "--version", "Print build information")
-	fmt.Fprintf(&b, "  %-*s  %s\n", width, "--help", "Show this help")
-	return b.String()
-}
 
 func main() {
 	args := os.Args[1:]
@@ -146,40 +50,11 @@ func main() {
 		return
 	}
 
-	cmd, ok := lookup(args[0])
-	if !ok {
-		fail("unknown command %q\n\n%s", args[0], usageText())
-	}
-	runOrDie(cmd.run, args[1:])
-}
-
-// parseFlags parses flags that may appear before, after or among the positional
-// arguments, and returns the positional ones.
-//
-// The standard library stops at the first non-flag argument, so `meshp join <token>
-// --control-url ...` would leave every flag unparsed — and that is the order anyone
-// would actually type, with the thing being acted on first. Rather than documenting
-// an awkward order nobody will remember, each positional argument is consumed and
-// parsing resumes after it.
-func parseFlags(fs *flag.FlagSet, args []string) ([]string, error) {
-	var positional []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			return nil, err
-		}
-		rest := fs.Args()
-		if len(rest) == 0 {
-			return positional, nil
-		}
-		positional = append(positional, rest[0])
-		args = rest[1:]
-	}
-}
-
-func runOrDie(fn func(context.Context, []string) error, args []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	if err := fn(ctx, args); err != nil {
+	err := dispatch(ctx, args)
+	stop()
+	// Help that was asked for is an answer, not a failure: `meshp status --help` exits zero.
+	if err != nil && !errors.Is(err, errHelpShown) {
 		fail("%v", err)
 	}
 }
@@ -201,7 +76,7 @@ func cmdJoin(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(positional) != 1 {
-		return errors.New("usage: meshp join <token> [--control-url URL]")
+		return usageError(fs)
 	}
 
 	// Checked here as well as in the daemon, so a mistyped URL is reported by the command
@@ -246,6 +121,7 @@ func cmdStatus(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("meshp status", flag.ContinueOnError)
 	socket := fs.String("socket", envOr("MESHP_SOCKET", agentapi.DefaultSocketPath),
 		"meshpd's local socket")
+	asJSON := fs.Bool("json", false, "print what meshpd reported as JSON, for scripts")
 	if _, err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -253,6 +129,10 @@ func cmdStatus(ctx context.Context, args []string) error {
 	status, err := agentapi.NewClient(*socket, 15*time.Second).Status(ctx)
 	if err != nil {
 		return describeDaemonError(err, *socket)
+	}
+
+	if *asJSON {
+		return printStatusJSON(status)
 	}
 
 	if !status.Enrolled {
@@ -331,6 +211,21 @@ func cmdStatus(ctx context.Context, args []string) error {
 		fmt.Printf("    joined      %s\n", m.JoinedAt.Format(time.RFC3339))
 	}
 	return nil
+}
+
+// printStatusJSON prints the daemon's answer as it stands, for anything scripting against it
+// (#62).
+//
+// Exactly agentapi.Status: no field added, renamed or left out here. The struct is already
+// what crosses meshpd's socket, so it is an interface already, and a second shape for scripts
+// would be one more thing to keep in step with it. Nothing needs redacting either — Invariant 1
+// keeps private key material off that socket, so what arrives here is public by construction.
+func printStatusJSON(status agentapi.Status) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	// A control URL with a query string should read as it was typed, not as \u0026.
+	enc.SetEscapeHTML(false)
+	return enc.Encode(status)
 }
 
 // printRelay reports how this device reaches peers it has no direct path to.

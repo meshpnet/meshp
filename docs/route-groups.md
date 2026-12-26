@@ -24,6 +24,37 @@ the failover section below — is `network.routes.failover`, which an operator h
 it is what somebody does at two in the morning when a link is down, and it is deliberately
 separate from being able to change which routes exist at all.
 
+## From the command line
+
+Everything on this page is also a `meshp route-group` verb, once you have signed in with
+`meshp login` and chosen a network with `meshp network use`. The sections below say what each
+step means; this is the same walk in the CLI:
+
+```bash
+meshp route-group create branch-lan --prefix 192.168.10.0/24 --name "Branch LAN"
+meshp route-group advertise branch-lan branch-router --priority 1
+meshp route-group advertise branch-lan backup --priority 2
+meshp route-group failover branch-lan --fail-threshold 2 --recover-threshold 10 --min-hold 2m \
+  --probe 192.168.10.1:22,192.168.10.20:445 --quorum 1 --probe-interval 1m
+meshp route-group drain branch-lan branch-router      # and undrain to put it back
+meshp route-group show branch-lan                     # policy, advertisers, health, faults
+meshp route-group create exit-lon --kind egress --name "London exit"
+```
+
+Devices are named as `meshp device list` shows them rather than by membership id. There is
+no `meshp exit`: an exit is a route group of kind `egress`, and nothing lets one device choose
+among exits — every device is offered every group, and the agent picks among a group's
+advertisers (ADR-0003).
+
+The CLI is deliberately more careful than the API in two places, both described below:
+
+- **`advertise` and `drain` change only what the command names.** The API replaces an
+  advertiser outright and an omitted priority is zero, the most preferred; the CLI starts
+  from what the advertiser has now.
+- **`failover` will not quietly undo a setting.** The API replaces the whole policy; the
+  CLI refuses a command that would return a field set now to its default unless it says
+  `--reset`, and with no flags it shows the policy instead of clearing it.
+
 ## Carrying an office LAN
 
 A branch office has `192.168.10.0/24` behind it. One machine there — a small server, a

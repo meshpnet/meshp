@@ -147,6 +147,21 @@ sudo meshp join <token>
 If anything ever refuses to connect on a device running meshp, `meshp doctor` says what is
 being blocked and why, and works on a machine with no internet access at all.
 
+`meshp --help` lists every command. `meshp <command> --help` says what one does, how it is
+typed and which flags it takes, and for a noun such as `meshp device --help`, which verbs it
+has.
+
+Tab completion for commands and their verbs is one line in your shell's startup file:
+
+```bash
+source <(meshp completion bash)   # ~/.bashrc
+source <(meshp completion zsh)    # ~/.zshrc, after compinit
+```
+
+The bash macOS ships (3.2) cannot `source` from `<(...)`; there, use
+`eval "$(meshp completion bash)"`. The scripts are generated from the same table as the help,
+so they offer exactly what the installed binary has.
+
 The control plane and the relay are deliberately not installed by that script: they need a
 database, a certificate, and decisions about who may reach them. Their unit files ship in
 the same archive, under `systemd/`.

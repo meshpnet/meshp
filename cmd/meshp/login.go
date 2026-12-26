@@ -32,7 +32,8 @@ func cmdLogin(ctx context.Context, args []string) error {
 		return err
 	}
 	if *controlURL == "" {
-		return errors.New("usage: meshp login --control-url https://control.example.com")
+		return errors.New("--control-url is needed: the control plane to sign in to, " +
+			"such as https://control.example.com")
 	}
 
 	// A token given outright is stored as it is. Nothing to mint and nobody to ask.

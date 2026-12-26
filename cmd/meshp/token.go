@@ -78,22 +78,6 @@ type apiToken struct {
 	LastUsedAt *time.Time `json:"last_used_at"`
 }
 
-func cmdToken(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: meshp token <list|create|revoke>")
-	}
-	switch args[0] {
-	case "list":
-		return cmdTokenList(ctx, args[1:])
-	case "create":
-		return cmdTokenCreate(ctx, args[1:])
-	case "revoke":
-		return cmdTokenRevoke(ctx, args[1:])
-	default:
-		return fmt.Errorf("unknown verb %q; meshp token takes list, create or revoke", args[0])
-	}
-}
-
 func cmdTokenList(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("meshp token list", flag.ContinueOnError)
 	if _, err := parseFlags(fs, args); err != nil {
@@ -170,7 +154,7 @@ func cmdTokenCreate(ctx context.Context, args []string) error {
 		*name = rest[0]
 	}
 	if *name == "" {
-		return errors.New("usage: meshp token create <name>")
+		return usageError(fs)
 	}
 
 	// The whole catalogue, intersected per request with what the owner actually holds
@@ -208,7 +192,7 @@ func cmdTokenRevoke(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: meshp token revoke <name|id>")
+		return usageError(fs)
 	}
 
 	cred, _ := clicred.Load()

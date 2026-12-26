@@ -25,6 +25,12 @@ import (
 // Reading these routes rather than adding to them is deliberate. A verb that needed an
 // endpoint shaped for it would be a verb defining the API, and ADR-0009 makes the API the
 // contract that three clients share.
+//
+// Which is also why #213's `device rename` and `device approve` are not here. No route
+// renames a device: its name is what it enrolled with. And nothing approves one, because
+// nothing waits to be approved — memberships carry a `pending` state in the schema that no
+// code sets, and enrolling with a valid token makes a device active. Both would be new
+// capability, which belongs in the API first and in every client at once (ADR-0032 §5).
 
 // network is one row of GET /api/v1/networks.
 type network struct {
@@ -152,22 +158,6 @@ func listDevices(ctx context.Context, client *cliapi.Client, networkID string) (
 	return body.Devices, err
 }
 
-func cmdDevice(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: meshp device <list|revoke|forget>")
-	}
-	switch args[0] {
-	case "list":
-		return cmdDeviceList(ctx, args[1:])
-	case "revoke":
-		return cmdDeviceRevoke(ctx, args[1:])
-	case "forget":
-		return cmdDeviceForget(ctx, args[1:])
-	default:
-		return fmt.Errorf("unknown verb %q; meshp device takes list, revoke or forget", args[0])
-	}
-}
-
 func cmdDeviceList(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("meshp device list", flag.ContinueOnError)
 	wantNetwork := fs.String("network", "", "Which network, by slug or id")
@@ -221,7 +211,7 @@ func cmdDeviceRevoke(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: meshp device revoke <name|id> [--network n] [--reason why]")
+		return usageError(fs)
 	}
 
 	client, cred, err := signedIn()
@@ -272,7 +262,7 @@ func cmdDeviceForget(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: meshp device forget <name|id> [--network n]")
+		return usageError(fs)
 	}
 
 	client, cred, err := signedIn()
