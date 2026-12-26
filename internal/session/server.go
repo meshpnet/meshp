@@ -239,6 +239,7 @@ func (s *Server) handshake(ctx context.Context, conn *websocket.Conn) (*Session,
 	if _, err := s.store.Queries().RecordSessionConnected(ctx, dbgen.RecordSessionConnectedParams{
 		MembershipID: membershipID,
 		Now:          ptrTime(s.clk.Now()),
+		LeaseMs:      s.leaseFor().Milliseconds(),
 		SessionID:    ptrString(sess.ID),
 	}); err != nil {
 		// Not fatal. The session works without the bookkeeping, and refusing to serve a

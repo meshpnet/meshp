@@ -204,7 +204,7 @@ func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipPara
 const createMembershipState = `-- name: CreateMembershipState :one
 INSERT INTO membership_state (membership_id, network_id, applied_version)
 VALUES ($1, $2, 0)
-RETURNING membership_id, network_id, applied_version, last_ack_at, last_error, unapplied_components, discovered_mtu, connected_since, control_session_id
+RETURNING membership_id, network_id, applied_version, last_ack_at, last_error, unapplied_components, discovered_mtu, connected_since, control_session_id, connected_until
 `
 
 type CreateMembershipStateParams struct {
@@ -225,6 +225,7 @@ func (q *Queries) CreateMembershipState(ctx context.Context, arg CreateMembershi
 		&i.DiscoveredMtu,
 		&i.ConnectedSince,
 		&i.ControlSessionID,
+		&i.ConnectedUntil,
 	)
 	return i, err
 }

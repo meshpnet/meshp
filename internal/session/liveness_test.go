@@ -140,7 +140,7 @@ func TestAWorkingAgentIsNotDroppedByTheProbe(t *testing.T) {
 }
 
 // reportsConnected is what the overview's "connected" is made of: this replica holding the
-// session, or the database saying some replica does.
+// session, or the database saying some replica still vouches for it.
 func (f *fixture) reportsConnected(d device) bool {
 	f.t.Helper()
 	if _, live := f.hub.Get(d.membershipID); live {
@@ -148,7 +148,8 @@ func (f *fixture) reportsConnected(d device) bool {
 	}
 	var recorded bool
 	if err := f.store.Pool().QueryRow(f.ctx,
-		`SELECT connected_since IS NOT NULL FROM membership_state WHERE membership_id = $1`,
+		`SELECT connected_since IS NOT NULL AND COALESCE(connected_until > now(), false)
+		 FROM membership_state WHERE membership_id = $1`,
 		d.membershipID).Scan(&recorded); err != nil {
 		f.t.Fatalf("reading membership_state: %v", err)
 	}
