@@ -331,6 +331,8 @@ func adminServer(addr string, log *slog.Logger, srv *relay.Server) *http.Server 
 			"dropped_other_net":   st.DroppedOtherNet,
 			"dropped_undecodable": st.DroppedUndecodable,
 			"expired":             st.Expired,
+			"status_answered":     st.StatusAnswered,
+			"status_refused":      st.StatusRefused,
 		})
 	})
 	return &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}

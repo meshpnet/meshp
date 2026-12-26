@@ -35,7 +35,7 @@ func (q *Queries) DeleteRelaysNotIn(ctx context.Context, slugs []string) (int64,
 }
 
 const listActiveRelays = `-- name: ListActiveRelays :many
-SELECT id, slug, endpoints, state, region, last_seen_at, created_at
+SELECT id, slug, endpoints, state, last_seen_at, sessions, created_at
 FROM relays
 WHERE state = 'active'
 ORDER BY slug
@@ -46,8 +46,8 @@ type ListActiveRelaysRow struct {
 	Slug       string
 	Endpoints  []string
 	State      string
-	Region     string
 	LastSeenAt *time.Time
+	Sessions   *int32
 	CreatedAt  time.Time
 }
 
@@ -73,8 +73,8 @@ func (q *Queries) ListActiveRelays(ctx context.Context) ([]ListActiveRelaysRow, 
 			&i.Slug,
 			&i.Endpoints,
 			&i.State,
-			&i.Region,
 			&i.LastSeenAt,
+			&i.Sessions,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -88,7 +88,7 @@ func (q *Queries) ListActiveRelays(ctx context.Context) ([]ListActiveRelaysRow, 
 }
 
 const listRelays = `-- name: ListRelays :many
-SELECT id, slug, endpoints, state, region, last_seen_at, created_at
+SELECT id, slug, endpoints, state, last_seen_at, sessions, created_at
 FROM relays
 ORDER BY slug
 `
@@ -98,14 +98,15 @@ type ListRelaysRow struct {
 	Slug       string
 	Endpoints  []string
 	State      string
-	Region     string
 	LastSeenAt *time.Time
+	Sessions   *int32
 	CreatedAt  time.Time
 }
 
 // scope: global as above, and this one is for an operator rather than an agent: draining and
 // disabled relays are included, because "did that drain actually take" is the question this
-// list is opened to answer.
+// list is opened to answer. It is also what the health check asks, for the same reason — a
+// draining relay is exactly the one whose session count somebody is waiting on.
 func (q *Queries) ListRelays(ctx context.Context) ([]ListRelaysRow, error) {
 	rows, err := q.db.Query(ctx, listRelays)
 	if err != nil {
@@ -120,8 +121,8 @@ func (q *Queries) ListRelays(ctx context.Context) ([]ListRelaysRow, error) {
 			&i.Slug,
 			&i.Endpoints,
 			&i.State,
-			&i.Region,
 			&i.LastSeenAt,
+			&i.Sessions,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -134,11 +135,49 @@ func (q *Queries) ListRelays(ctx context.Context) ([]ListRelaysRow, error) {
 	return items, nil
 }
 
+const recordRelaySeen = `-- name: RecordRelaySeen :execrows
+UPDATE relays
+SET last_seen_at = $1::timestamptz,
+    sessions = $2::integer
+WHERE slug = $3
+  AND (last_seen_at IS NULL
+       OR last_seen_at < $1::timestamptz
+       OR last_seen_at > $1::timestamptz + interval '1 minute')
+`
+
+type RecordRelaySeenParams struct {
+	SeenAt   time.Time
+	Sessions int32
+	Slug     string
+}
+
+// scope: global a relay belongs to the deployment rather than to a tenant, and this is written
+// by the control plane's own health check rather than by anything a caller can reach.
+//
+// A relay answered a status request, at seen_at, holding this many sessions (ADR-0036).
+//
+// Only ever moves forward. Every replica asks every relay, so two answers can arrive out of
+// order — and an older one overwriting a newer one would put back a session count that has
+// since changed, which for a drain means reporting it empty after somebody reconnected, or
+// full after the last one left. Zero rows means this replica's answer was not the latest, or
+// the relay is no longer configured; neither is an error.
+//
+// Except over a record more than a minute ahead of this answer. Answers are written as they
+// arrive, so that is not two of them crossing: it is a replica whose clock was wrong, and
+// respecting its record would leave the relay unknown until that time came round.
+func (q *Queries) RecordRelaySeen(ctx context.Context, arg RecordRelaySeenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordRelaySeen, arg.SeenAt, arg.Sessions, arg.Slug)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setRelayState = `-- name: SetRelayState :one
 UPDATE relays
 SET state = $2::text
 WHERE slug = $1
-RETURNING id, slug, endpoints, state, region, last_seen_at, created_at
+RETURNING id, slug, endpoints, state, last_seen_at, sessions, created_at
 `
 
 type SetRelayStateParams struct {
@@ -151,8 +190,8 @@ type SetRelayStateRow struct {
 	Slug       string
 	Endpoints  []string
 	State      string
-	Region     string
 	LastSeenAt *time.Time
+	Sessions   *int32
 	CreatedAt  time.Time
 }
 
@@ -168,8 +207,8 @@ func (q *Queries) SetRelayState(ctx context.Context, arg SetRelayStateParams) (S
 		&i.Slug,
 		&i.Endpoints,
 		&i.State,
-		&i.Region,
 		&i.LastSeenAt,
+		&i.Sessions,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -180,7 +219,7 @@ const upsertRelayFromConfig = `-- name: UpsertRelayFromConfig :one
 INSERT INTO relays (slug, endpoints, public_key, state)
 VALUES ($1, $2, NULL, 'active')
 ON CONFLICT (slug) DO UPDATE SET endpoints = EXCLUDED.endpoints
-RETURNING id, slug, endpoints, state, region, last_seen_at, created_at
+RETURNING id, slug, endpoints, state, last_seen_at, sessions, created_at
 `
 
 type UpsertRelayFromConfigParams struct {
@@ -193,8 +232,8 @@ type UpsertRelayFromConfigRow struct {
 	Slug       string
 	Endpoints  []string
 	State      string
-	Region     string
 	LastSeenAt *time.Time
+	Sessions   *int32
 	CreatedAt  time.Time
 }
 
@@ -203,6 +242,10 @@ type UpsertRelayFromConfigRow struct {
 // MESHP_RELAYS still names them; what this table adds is a state that can be changed while
 // the control plane is running. Configuration seeds it at startup, so an existing deployment
 // keeps working and becomes visible, and nobody needs a migration to name their first relay.
+//
+// And what each relay last said about itself: every replica asks every relay how it is, and
+// last_seen_at and sessions are the answer (ADR-0036). Configuration never writes those two,
+// so a restart does not forget them.
 // Seeds one relay from MESHP_RELAYS.
 //
 // The endpoints are refreshed because configuration is still the source of truth for where a
@@ -219,8 +262,8 @@ func (q *Queries) UpsertRelayFromConfig(ctx context.Context, arg UpsertRelayFrom
 		&i.Slug,
 		&i.Endpoints,
 		&i.State,
-		&i.Region,
 		&i.LastSeenAt,
+		&i.Sessions,
 		&i.CreatedAt,
 	)
 	return i, err

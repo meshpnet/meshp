@@ -15,7 +15,8 @@ func testKey(b byte) Key {
 }
 
 func TestAFrameSurvivesARoundTrip(t *testing.T) {
-	for _, typ := range []Type{TypeHello, TypeWelcome, TypeRefused, TypeSend, TypeRecv, TypePing, TypePong} {
+	for _, typ := range []Type{TypeHello, TypeWelcome, TypeRefused, TypeSend, TypeRecv, TypePing, TypePong,
+		TypeStatus, TypeStatusReply} {
 		t.Run(typ.String(), func(t *testing.T) {
 			want := Frame{Type: typ, Key: testKey(0xAB), Payload: []byte("a wireguard packet, notionally")}
 
@@ -89,7 +90,7 @@ func TestShortDatagramsAreRefused(t *testing.T) {
 func TestPayloadIsRequiredWhereItMeansSomething(t *testing.T) {
 	header := make([]byte, HeaderLen)
 
-	for _, typ := range []Type{TypeHello, TypeSend, TypeRecv} {
+	for _, typ := range []Type{TypeHello, TypeSend, TypeRecv, TypeStatus, TypeStatusReply} {
 		header[0] = byte(typ)
 		if _, err := Decode(header); !errors.Is(err, ErrEmptyPayload) {
 			t.Errorf("an empty %s decoded with %v, want ErrEmptyPayload", typ, err)
@@ -106,7 +107,12 @@ func TestPayloadIsRequiredWhereItMeansSomething(t *testing.T) {
 func TestUnknownTypesAreRefused(t *testing.T) {
 	// Everything outside the range this version knows, including the values a later
 	// version would use — an agent talking to an older relay should be told, not ignored.
-	for _, b := range []byte{0, 8, 9, 100, 255} {
+	//
+	// This is also what an older relay does with a status request (types 8 and 9 arrived
+	// with ADR-0036): it fails to decode, is counted as undecodable and gets no answer, which
+	// is why the control plane reads a relay that has never answered as unknown rather than
+	// as down.
+	for _, b := range []byte{0, 10, 11, 100, 255} {
 		buf := make([]byte, HeaderLen+1)
 		buf[0] = b
 		if _, err := Decode(buf); !errors.Is(err, ErrUnknownType) {

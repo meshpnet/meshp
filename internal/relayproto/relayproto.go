@@ -93,6 +93,22 @@ const (
 
 	// TypePong echoes a ping.
 	TypePong Type = 7
+
+	// TypeStatus is the control plane asking a relay how it is (ADR-0036). The key is the
+	// one the enclosed token names, and the payload is that token followed by a nonce: see
+	// StatusRequest.
+	//
+	// The control plane asks rather than the relay checking in, because the trust already
+	// runs that way — the control plane signs and the relay verifies (ADR-0016) — so the
+	// question can be authenticated with what both ends already hold and the answer needs
+	// no configuration on either side. A relay older than this type drops it as
+	// undecodable and says nothing, which the control plane reports as "unknown" rather
+	// than as down.
+	TypeStatus Type = 8
+
+	// TypeStatusReply answers a status request. The key is the relay's own, and the payload
+	// is the request's nonce followed by what the relay knows about itself: see Status.
+	TypeStatusReply Type = 9
 )
 
 func (t Type) String() string {
@@ -111,6 +127,10 @@ func (t Type) String() string {
 		return "ping"
 	case TypePong:
 		return "pong"
+	case TypeStatus:
+		return "status"
+	case TypeStatusReply:
+		return "status-reply"
 	default:
 		return fmt.Sprintf("type(%d)", uint8(t))
 	}
@@ -121,7 +141,7 @@ func (t Type) String() string {
 // Ping and pong carry opaque bytes, hello carries a token, and the data types carry a
 // packet — so every type may. This exists for the reverse question: whether an empty
 // payload is acceptable, answered per type in Validate.
-func (t Type) valid() bool { return t >= TypeHello && t <= TypePong }
+func (t Type) valid() bool { return t >= TypeHello && t <= TypeStatusReply }
 
 // Errors returned by Decode. Distinguished because a relay logs them at different levels:
 // a truncated datagram is the internet being the internet, while an unknown type from an
@@ -189,9 +209,10 @@ func (f Frame) Validate() error {
 		return fmt.Errorf("%w: %d bytes, limit %d", ErrTooLarge, len(f.Payload), MaxPayload)
 	}
 	switch f.Type {
-	case TypeHello, TypeSend, TypeRecv:
-		// A hello with no token authenticates nobody, and a data frame with no packet is
-		// a hole in a WireGuard session that the far end would wait out.
+	case TypeHello, TypeSend, TypeRecv, TypeStatus, TypeStatusReply:
+		// A hello or a status request with no token authenticates nobody, a reply with no
+		// nonce answers nobody, and a data frame with no packet is a hole in a WireGuard
+		// session that the far end would wait out.
 		if len(f.Payload) == 0 {
 			return fmt.Errorf("%w: a %s frame must carry one", ErrEmptyPayload, f.Type)
 		}

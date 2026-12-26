@@ -12,6 +12,7 @@ import (
 
 	"github.com/meshpnet/meshp/internal/clock"
 	"github.com/meshpnet/meshp/internal/relay"
+	"github.com/meshpnet/meshp/internal/relayhealth"
 	"github.com/meshpnet/meshp/internal/relayproto"
 	"github.com/meshpnet/meshp/internal/relaytoken"
 )
@@ -363,5 +364,35 @@ func TestListeningIsAllOrNothing(t *testing.T) {
 	}
 	if _, err := listenAll("not an address"); err == nil {
 		t.Error("a malformed address was accepted")
+	}
+}
+
+// The control plane's question, asked the way the control plane asks it, of a relay built the
+// way this binary builds one (ADR-0036). Every piece of this has unit tests; this is the one
+// that would fail if the binary's authenticator stopped accepting the deployment's credential,
+// or a reply stopped leaving by the socket the question came in on — and the drain an operator
+// is watching would sit at "unknown" forever with every test green.
+func TestTheControlPlanesQuestionIsAnsweredOverTheWire(t *testing.T) {
+	h := startRelay(t)
+	h.hello(h.dial(h.ports[0]), 1)
+	h.hello(h.dial(h.ports[1]), 2)
+
+	var key relayproto.Key
+	key[0] = 0xC0
+	req, err := relayhealth.NewRequest(h.priv, key, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Asked on the second port, so an answer that left by the first would be lost.
+	status, err := relayhealth.Ask(context.Background(), []string{h.ports[1]}, req)
+	if err != nil {
+		t.Fatalf("the relay did not answer the control plane: %v", err)
+	}
+	if status.Sessions != 2 {
+		t.Errorf("two agents are connected and the relay reports %d", status.Sessions)
+	}
+	if got := h.server.Stats().Sessions; got != 2 {
+		t.Errorf("after the question the relay holds %d sessions, want the 2 agents", got)
 	}
 }

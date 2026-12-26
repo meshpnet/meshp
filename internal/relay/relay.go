@@ -91,6 +91,13 @@ type Stats struct {
 	DroppedOtherNet    uint64
 	DroppedUndecodable uint64
 	Expired            uint64
+
+	// StatusAnswered and StatusRefused count the control plane asking how this relay is
+	// (ADR-0036). Refusals rising while agents connect normally means the control plane is
+	// asking with a credential this relay does not accept — the same mismatch that would
+	// refuse every agent, caught by something that is not an agent.
+	StatusAnswered uint64
+	StatusRefused  uint64
 }
 
 // Server is one relay.
@@ -164,9 +171,12 @@ func (s *Server) Handle(via int, from netip.AddrPort, datagram []byte) []Out {
 		return s.forward(from, frame)
 	case relayproto.TypePing:
 		return s.ping(via, from, frame)
+	case relayproto.TypeStatus:
+		return s.status(via, from, frame)
 	default:
-		// Welcome, refused, recv and pong are what a relay emits, not what it accepts. A
-		// peer sending one is confused or probing; either way there is nothing to say.
+		// Welcome, refused, recv, pong and status replies are what a relay emits, not what
+		// it accepts. A peer sending one is confused or probing; either way there is nothing
+		// to say.
 		s.log.Debug("unexpected frame type for a relay", "from", from, "type", frame.Type)
 		return nil
 	}
@@ -189,6 +199,16 @@ func (s *Server) hello(via int, from netip.AddrPort, frame relayproto.Frame) []O
 	if key != frame.Key {
 		s.count(func(st *Stats) { st.HelloRefused++ })
 		s.log.Info("hello key does not match its token", "from", from)
+		return s.refuse(via, from, arrived)
+	}
+
+	// The control plane's own credential asks how this relay is and grants nothing else
+	// (ADR-0036). Accepting it here would let anybody who saw one go by register a session
+	// on a network that does not exist — harmless, since nobody else is on it, and still a
+	// credential doing something it was never issued for.
+	if network == relayproto.DeploymentNetwork {
+		s.count(func(st *Stats) { st.HelloRefused++ })
+		s.log.Info("refused a hello carrying the deployment's status credential", "from", from)
 		return s.refuse(via, from, arrived)
 	}
 
@@ -312,6 +332,80 @@ func (s *Server) ping(via int, from netip.AddrPort, frame relayproto.Frame) []Ou
 	}}}
 }
 
+// status answers the control plane asking how this relay is (ADR-0036).
+//
+// Authenticated with the token a hello would carry, verified the same way, so this needs no
+// configuration a relay does not already have — and the token must speak for the deployment
+// rather than for a network. An agent holds a valid network token, and a relay serves many
+// customers; what it is carrying for all of them is not something any one device should be
+// able to ask.
+//
+// It creates no session. A question about how many sessions a relay holds that added one
+// would never get the answer zero, and zero is the answer a drain is waiting for.
+func (s *Server) status(via int, from netip.AddrPort, frame relayproto.Frame) []Out {
+	arrived := relayproto.HeaderLen + len(frame.Payload)
+
+	req, err := relayproto.ParseStatusRequest(frame.Payload)
+	if err != nil {
+		s.count(func(st *Stats) { st.StatusRefused++ })
+		s.log.Debug("malformed status request", "from", from, "error", err)
+		return nil
+	}
+
+	key, network, err := s.auth.Authenticate(req.Token)
+	switch {
+	case err != nil:
+		// The likeliest cause is worth naming, because from the control plane's side it
+		// looks like this relay being unhealthy when it is in fact misconfigured: a relay
+		// that refuses the deployment's signature refuses every agent too.
+		s.count(func(st *Stats) { st.StatusRefused++ })
+		s.log.Info("refused a status request", "from", from, "error", err,
+			"hint", "if this is the control plane, MESHP_RELAY_ISSUER_KEY does not match its signing key, and every agent will be refused too")
+		return s.refuse(via, from, arrived)
+	case key != frame.Key:
+		s.count(func(st *Stats) { st.StatusRefused++ })
+		s.log.Info("status request key does not match its token", "from", from)
+		return s.refuse(via, from, arrived)
+	case network != relayproto.DeploymentNetwork:
+		s.count(func(st *Stats) { st.StatusRefused++ })
+		s.log.Info("refused a status request carrying a device's credential", "from", from)
+		return s.refuse(via, from, arrived)
+	}
+
+	now := s.clk.Now()
+	s.mu.Lock()
+	live := 0
+	for _, sess := range s.byKey {
+		if s.liveAt(sess, now) {
+			live++
+		}
+	}
+	s.stats.StatusAnswered++
+	s.mu.Unlock()
+
+	reply := relayproto.Status{Nonce: req.Nonce, Sessions: uint32(live)}.Encode()
+	// Never larger than what arrived. Unreachable with a real token, which is several
+	// times the size of a reply, and checked anyway: this is the rule that keeps a relay
+	// from being used to amplify traffic at somebody else, and it should not rest on how
+	// long a token happens to be.
+	if relayproto.HeaderLen+len(reply) > arrived {
+		return nil
+	}
+	return []Out{{Via: via, To: from, Frame: relayproto.Frame{
+		Type:    relayproto.TypeStatusReply,
+		Key:     s.selfKey,
+		Payload: reply,
+	}}}
+}
+
+// liveAt reports whether a session would still be forwarded for at now.
+//
+// The one definition, shared by forwarding and by what a status reply counts, so the count
+// a drain waits on can never disagree with what this relay would actually do for a sender.
+func (s *Server) liveAt(sess *Session, now time.Time) bool {
+	return now.Sub(sess.LastSeen) <= s.idle
+}
+
 // senderAtLocked finds the live session reachable at an address.
 //
 // A session is only usable from the address its hello came from. A public key is public, so
@@ -323,7 +417,7 @@ func (s *Server) senderAtLocked(from netip.AddrPort) *Session {
 		if sess.Addr != from {
 			continue
 		}
-		if s.clk.Now().Sub(sess.LastSeen) > s.idle {
+		if !s.liveAt(sess, s.clk.Now()) {
 			return nil
 		}
 		return sess
@@ -380,8 +474,10 @@ func (s *Server) count(f func(*Stats)) {
 // String renders stats for a log line.
 func (st Stats) String() string {
 	return fmt.Sprintf("sessions=%d forwarded=%d hello_ok=%d hello_refused=%d "+
-		"dropped(no_session=%d wrong_addr=%d no_peer=%d other_net=%d undecodable=%d) expired=%d",
+		"dropped(no_session=%d wrong_addr=%d no_peer=%d other_net=%d undecodable=%d) expired=%d "+
+		"status(answered=%d refused=%d)",
 		st.Sessions, st.Forwarded, st.HelloAccepted, st.HelloRefused,
 		st.DroppedNoSession, st.DroppedWrongAddr, st.DroppedNoPeer,
-		st.DroppedOtherNet, st.DroppedUndecodable, st.Expired)
+		st.DroppedOtherNet, st.DroppedUndecodable, st.Expired,
+		st.StatusAnswered, st.StatusRefused)
 }

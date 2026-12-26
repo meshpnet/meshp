@@ -186,10 +186,37 @@ curl -fsS -X PUT -H "Authorization: Bearer $MESHP_BOOTSTRAP" \
 what it has; what stops is new sessions being pointed at it. It empties as devices reconnect
 for their own reasons, which is gentle and is not quick.
 
-**Nothing here reports when it is empty.** Relays do not check in, so the control plane
-knows which relays exist and not whether any traffic is flowing through them. Judging when
-it is safe to switch a drained relay off is yours to do, and `last_seen_at` in the listing
-is always null for the same reason. That is the remaining half of #128.
+**The listing says when it is empty.** Every control-plane replica asks each relay how it is
+every 15 seconds (ADR-0036), and `GET /api/v1/relays` reports what it said:
+
+```json
+{"relay": "relay1", "state": "draining", "health": "up",
+ "last_seen_at": "2026-11-02T10:04:31Z", "sessions": 0, "drained": true, "faults": []}
+```
+
+| | |
+| --- | --- |
+| `health` | `up` if it answered in the last 45 seconds, `silent` if it has answered before and not since, `unknown` if it never has |
+| `sessions` | how many devices the relay itself says it would still forward for; null unless `up` |
+| `drained` | `true` once a draining or disabled relay is up and holds nothing — then it is safe to switch off |
+
+`null` always means "not known", never "none". In particular a relay nobody can hear from is
+never `drained`, however empty it was when it was last heard.
+
+`drained` turns true about five minutes after the last device leaves, not the moment it does:
+a relay keeps a session until it has heard nothing from it for `MESHP_RELAY_IDLE`, and the
+count is the relay's own. That can be shortened on the relay, though not below a minute or
+so: a device keeps its session alive with a ping every 20 seconds, and a relay that forgets
+it between two pings drops its traffic.
+
+The question goes from the control plane to each relay's UDP endpoints in `MESHP_RELAYS`, and
+is authenticated with the signing key the control plane already has — so there is nothing to
+configure, but **the control plane must be able to reach the relays' UDP ports**. One that
+cannot sees every relay as `unknown`. A relay older than the control plane does not understand
+the question and reads as `unknown` too, until it is upgraded.
+
+A relay that is `silent` while still `active` carries a `relay_silent` fault: devices are still
+being told to use it.
 
 A restart does not undo a drain. Endpoints are refreshed from `MESHP_RELAYS` on every boot;
 state is not, because a restart quietly putting a relay back into service is the failure this
