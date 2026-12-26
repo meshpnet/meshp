@@ -1,6 +1,8 @@
 package store
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -145,5 +147,57 @@ func TestAnAnswerFromARelayNoLongerConfiguredIsDropped(t *testing.T) {
 	}
 	if _, err := s.RecordRelaySeen(ctx, "gone", time.Now(), -1); err == nil {
 		t.Error("a negative session count was accepted")
+	}
+}
+
+// Draining takes a relay out of what agents are told and leaves it in what an operator sees,
+// and a restart does not undo it: configuration names relays, and only a person changes the
+// state of one.
+func TestADrainedRelayStaysDrainedAcrossARestart(t *testing.T) {
+	s := freshStore(t)
+	ctx := testContext(t)
+	configured := map[string][]string{"relay1": {"relay1.example:3478"}, "relay2": {"relay2.example:3478"}}
+	if err := s.SyncRelaysFromConfig(ctx, configured); err != nil {
+		t.Fatal(err)
+	}
+	offered := func() string {
+		t.Helper()
+		relays, err := s.ActiveRelays(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, r := range relays {
+			names = append(names, r.Slug)
+		}
+		return strings.Join(names, " ")
+	}
+
+	got, err := s.SetRelayState(ctx, SetRelayStateRequest{Slug: "relay1", State: RelayDraining, Actor: BootstrapActor()})
+	if err != nil || got.State != RelayDraining {
+		t.Fatalf("draining: %+v, %v", got, err)
+	}
+	if offered() != "relay2" {
+		t.Errorf("agents are told about %q, want only relay2", offered())
+	}
+	if err := s.SyncRelaysFromConfig(ctx, configured); err != nil {
+		t.Fatal(err)
+	}
+	if offered() != "relay2" || relayBySlug(t, s, "relay1").State != RelayDraining {
+		t.Errorf("a restart put a drained relay back: agents are told about %q", offered())
+	}
+	var audited int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action = 'relay.state_changed'`).Scan(&audited); err != nil {
+		t.Fatal(err)
+	}
+	if audited != 1 {
+		t.Errorf("%d audit events for one decision", audited)
+	}
+
+	if _, err := s.SetRelayState(ctx, SetRelayStateRequest{Slug: "relay1", State: "resting", Actor: BootstrapActor()}); !errors.Is(err, ErrBadRelayState) {
+		t.Errorf("a state that does not exist: %v", err)
+	}
+	if _, err := s.SetRelayState(ctx, SetRelayStateRequest{Slug: "relay9", State: RelayActive, Actor: BootstrapActor()}); !errors.Is(err, ErrNoSuchRelay) {
+		t.Errorf("a relay that does not exist: %v", err)
 	}
 }
