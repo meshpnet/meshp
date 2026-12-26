@@ -112,11 +112,18 @@ SELECT
     -- These two columns have been written on connect and disconnect since the first
     -- migration and read by nothing, so a control plane could only ever report the devices
     -- attached to itself. On one replica that is the same answer; on two it is half of one.
-    s.connected_since,
-    s.control_session_id
+    --
+    -- Only while the lease is live (ADR-0037). A row whose holder stopped renewing — crashed,
+    -- restarted, or never got its teardown written — names a session nobody is holding, and
+    -- reading it as connected is #251. Decided here, on the database's clock, so the raw
+    -- timestamp never reaches a reader that could forget to ask; a NULL lease, which is what
+    -- an older replica writes, compares as not live.
+    held.connected_since,
+    held.control_session_id
 FROM device_network_memberships m
 JOIN devices d ON d.id = m.device_id
 LEFT JOIN membership_state s ON s.membership_id = m.id
+LEFT JOIN membership_state held ON held.membership_id = m.id AND held.connected_until > now()
 WHERE m.network_id = $1
 ORDER BY d.name, m.id
 LIMIT $2

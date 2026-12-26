@@ -3,6 +3,8 @@ package api
 import (
 	"net/http"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 // A device connected to one replica shows as connected on the other.
@@ -29,12 +31,7 @@ func TestADeviceHeldByAnotherReplicaReadsAsConnected(t *testing.T) {
 
 	// What the replica next door writes when a device opens a control channel with it.
 	// This process's hub knows nothing about it.
-	if _, err := h.store.Pool().Exec(h.ctx,
-		`UPDATE membership_state
-		 SET connected_since = now(), control_session_id = 'a-session-on-another-replica'
-		 WHERE membership_id = $1`, res.MembershipID); err != nil {
-		t.Fatal(err)
-	}
+	heldElsewhere(t, h, res.MembershipID, "now() + interval '1 minute'")
 
 	if connected := overviewConnected(t, h, res.MembershipID.String()); !connected {
 		t.Error("a device connected to another replica reads as disconnected")
@@ -50,12 +47,7 @@ func TestTheOverviewSaysWhenTheDetailIsAnotherReplicas(t *testing.T) {
 	h := newHarness(t)
 	res := h.enrol("held-elsewhere")
 
-	if _, err := h.store.Pool().Exec(h.ctx,
-		`UPDATE membership_state
-		 SET connected_since = now(), control_session_id = 'a-session-on-another-replica'
-		 WHERE membership_id = $1`, res.MembershipID); err != nil {
-		t.Fatal(err)
-	}
+	heldElsewhere(t, h, res.MembershipID, "now() + interval '1 minute'")
 
 	device := overviewDevice(t, h, res.MembershipID.String())
 	if device["reported_by"] != "another_replica" {
@@ -67,6 +59,50 @@ func TestTheOverviewSaysWhenTheDetailIsAnotherReplicas(t *testing.T) {
 	// And no fault, which is the failure that would have reached somebody's dashboard.
 	if faults, _ := device["faults"].([]any); len(faults) != 0 {
 		t.Errorf("faults = %v, want none for a device that is connected and working", faults)
+	}
+}
+
+// A device whose replica stopped vouching for it reads as disconnected (#251, ADR-0037).
+//
+// The row is exactly what a crashed replica leaves: a session id and a connected_since, with
+// nobody holding either. The second case is a row from before the lease existed, or from an
+// older replica in a rolling upgrade, which nobody has vouched for at all.
+func TestADeviceNobodyVouchesForReadsAsDisconnected(t *testing.T) {
+	for name, until := range map[string]string{
+		"the lease ran out": "now() - interval '1 second'",
+		"there is no lease": "NULL",
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			res := h.enrol("left-behind")
+			heldElsewhere(t, h, res.MembershipID, until)
+
+			device := overviewDevice(t, h, res.MembershipID.String())
+			if device["connected"] != false {
+				t.Error("a session nobody is holding reads as connected")
+			}
+			if since, ok := device["connected_since"]; ok {
+				t.Errorf("connected_since = %v, want it absent: it is when a session that has "+
+					"ended began", since)
+			}
+			if by, ok := device["reported_by"]; ok {
+				t.Errorf("reported_by = %v, want it absent: no replica is holding this", by)
+			}
+		})
+	}
+}
+
+// heldElsewhere leaves the row another replica writes when it holds a device's session, vouched
+// for until the given SQL expression. The expression is this file's own, never input.
+func heldElsewhere(t *testing.T, h *harness, membershipID uuid.UUID, until string) {
+	t.Helper()
+	if _, err := h.store.Pool().Exec(h.ctx,
+		`UPDATE membership_state
+		 SET connected_since = now(),
+		     connected_until = `+until+`,
+		     control_session_id = 'a-session-on-another-replica'
+		 WHERE membership_id = $1`, membershipID); err != nil {
+		t.Fatal(err)
 	}
 }
 

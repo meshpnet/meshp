@@ -151,10 +151,14 @@ device has gone quiet.
 **Connected means the agent answered within the last 45 seconds.** The replica holding a
 session pings the agent every 15 seconds and ends the session when an answer has not come back
 within 30, on its own clock — so a laptop that goes to sleep stops reading as connected within
-45 seconds, whatever its sleep does to the socket. That holds while the replica is running. One
-that stops without ending its sessions — a crash, or a restart, which does not wait for them —
-leaves them recorded as open, and a device that was asleep or switched off at that moment reads
-as connected until it next reconnects.
+45 seconds, whatever its sleep does to the socket. It holds when the replica stops too: a
+replica vouches for each session 45 seconds at a time and has to keep renewing it, so one that
+crashes or restarts leaves nothing reading as connected for longer than that
+([ADR-0037](adr/0037-connected-is-a-lease.md)).
+
+The renewals are a write per connected device about every 30 seconds. During a rolling upgrade
+from a version without them, a device held by a replica that has not been upgraded yet reads as
+disconnected on the ones that have, until it reconnects to one of them.
 
 Leave it at 1, or unset, for a single-replica deployment. A replica that connects to the bus
 when there is nobody to talk to holds a database connection open for nothing.

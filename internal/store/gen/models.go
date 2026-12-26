@@ -181,6 +181,7 @@ type MembershipState struct {
 	DiscoveredMtu       *int32
 	ConnectedSince      *time.Time
 	ControlSessionID    *string
+	ConnectedUntil      *time.Time
 }
 
 type Network struct {
