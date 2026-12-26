@@ -54,8 +54,8 @@ func init() {
 			args: "--control-url <url>",
 			help: "Authenticate against a control plane",
 			about: "Signs you in to a control plane and keeps an API token on this machine, so " +
-				"that the commands acting on a network — device, network, acl, dns — can run " +
-				"without signing in each time.\n\n" +
+				"that the commands acting on a network, or on the people and devices in one, can " +
+				"run without signing in each time.\n\n" +
 				"It asks for your email and password, uses them once to mint a token named after " +
 				"this machine, and keeps only the token, in a file only you can read. A password " +
 				"on disk could not be taken away without changing it everywhere; a token can be " +
@@ -166,7 +166,7 @@ func init() {
 		},
 		{
 			name: "device",
-			help: "List the devices in a network, take one out, or erase it",
+			help: "List the devices in a network, look at one, take one out, or erase it",
 			about: "The devices in a network, as its control plane sees them.\n\n" +
 				"Every verb acts on the network chosen with 'meshp network use', or on the only " +
 				"one this account can see; --network names another. Sign in with 'meshp login' " +
@@ -178,6 +178,17 @@ func init() {
 					about: "Lists every device in the network with its address, state and id. " +
 						"Revoked devices are listed too, so that you can check one really is out.",
 					run: cmdDeviceList,
+				},
+				{
+					name: "show",
+					args: "<name|id>",
+					help: "Show whether a device is connected and current, and what is wrong",
+					about: "Shows one device: whether it is connected, whether it has applied the " +
+						"network's latest configuration, anything it reported it could not apply, " +
+						"and the route groups it carries.\n\n" +
+						"Name the device by its name or its id. A name two devices share is " +
+						"refused rather than guessed at.",
+					run: cmdDeviceShow,
 				},
 				{
 					name: "revoke",
@@ -381,6 +392,265 @@ func init() {
 						"working straight away. Revoking the one this machine signed in with signs " +
 						"you out here too. It asks first unless --yes is given.",
 					run: cmdTokenRevoke,
+				},
+			},
+		},
+		{
+			name: "user",
+			help: "The people in your organisation: add them, suspend them, set their passwords",
+			about: "The accounts that can sign in to this control plane, in your organisation.\n\n" +
+				"Nothing is emailed, because a control plane need not have a mail server: an " +
+				"account is made with a password you choose and hand over. People are named by " +
+				"their email address. Sign in with 'meshp login' first.",
+			verbs: []command{
+				{
+					name: "list",
+					help: "List everyone in the organisation, and whether they can sign in",
+					about: "Lists every account in your organisation, and whether each can sign in or " +
+						"is suspended.",
+					run: cmdUserList,
+				},
+				{
+					name: "show",
+					args: "<email>",
+					help: "Show one person and the roles they hold",
+					about: "Shows one person, and every role they hold with where it applies: across " +
+						"the organisation, or in one network.",
+					run: cmdUserShow,
+				},
+				{
+					name: "create",
+					args: "<email>",
+					help: "Make an account, with a password you give them",
+					about: "Makes an account. It asks for the password twice on a terminal, or reads " +
+						"one line from a pipe; there is no flag for it, because a flag stays in " +
+						"shell history.\n\n" +
+						"Without --role the control plane decides, and it decides administrator, or " +
+						"owner for the first person in an organisation. Name a role to give less. " +
+						"'meshp role list' shows them.",
+					run: cmdUserCreate,
+				},
+				{
+					name: "suspend",
+					args: "<email>",
+					help: "Stop somebody signing in, and end their sessions",
+					about: "Stops somebody signing in. Every session they hold ends now, and their API " +
+						"tokens are refused until they are let back in. It asks first unless --yes " +
+						"is given.",
+					run: cmdUserSuspend,
+				},
+				{
+					name:  "unsuspend",
+					args:  "<email>",
+					help:  "Let a suspended person sign in again",
+					about: "Lets a suspended person sign in again. Their API tokens work again too.",
+					run:   cmdUserUnsuspend,
+				},
+				{
+					name: "password",
+					args: "[<email>]",
+					help: "Set somebody's password, or change your own",
+					about: "With an email address, sets that person's password, which is how a " +
+						"forgotten one is replaced. With none, changes your own, and asks for the " +
+						"current one first.\n\n" +
+						"Every session the person holds ends. API tokens are not sessions and keep " +
+						"working; 'meshp token' manages yours.",
+					run: cmdUserPassword,
+				},
+				{
+					name: "remove",
+					args: "<email>",
+					help: "Delete an account; its audit trail stays",
+					about: "Deletes an account. The person can no longer sign in, their API tokens stop " +
+						"working, and the audit trail keeps what they did.\n\n" +
+						"The address cannot be given to a new account here afterwards, because that " +
+						"would attach the trail to somebody else. It asks first unless --yes is " +
+						"given.",
+					run: cmdUserRemove,
+				},
+			},
+		},
+		{
+			name: "role",
+			help: "What people may do: the roles there are, and who holds which",
+			about: "What people may do. A role is a set of permissions, granted to a person across " +
+				"the whole organisation or in one network.\n\n" +
+				"Sign in with 'meshp login' first.",
+			verbs: []command{
+				{
+					name:  "list",
+					help:  "List the roles this organisation can grant",
+					about: "Lists the roles your organisation can grant, including any it defined itself.",
+					run:   cmdRoleList,
+				},
+				{
+					name: "show",
+					args: "<role>",
+					help: "Show what one role allows, permission by permission",
+					about: "Shows what one role allows, permission by permission, and which of those " +
+						"apply when the role is granted in only one network.",
+					run: cmdRoleShow,
+				},
+				{
+					name: "grant",
+					args: "<role> <email>",
+					help: "Give somebody a role, everywhere or in one network",
+					about: "Gives somebody a role across the whole organisation, or in one network with " +
+						"--network.\n\n" +
+						"The network chosen with 'meshp network use' is not used here. How far a " +
+						"permission reaches is only ever what this command says.",
+					run: cmdRoleGrant,
+				},
+				{
+					name: "revoke",
+					args: "<role> <email>",
+					help: "Take a role away from somebody",
+					about: "Takes a role away, from the person's next request on. Without --network it " +
+						"is the organisation-wide grant that goes; one held in a single network goes " +
+						"only when that network is named. It asks first unless --yes is given.",
+					run: cmdRoleRevoke,
+				},
+			},
+		},
+		{
+			name: "route-group",
+			help: "Prefixes and the devices that carry them; an exit is one of kind egress",
+			about: "Route groups: a set of address prefixes, and the devices offering to carry " +
+				"traffic for them. An office network behind a gateway is one, and so is an exit, " +
+				"which is a route group of kind egress.\n\n" +
+				"Every device in the network is offered every group, and picks among a group's " +
+				"devices by their priority and health.\n\n" +
+				"Every verb acts on the network chosen with 'meshp network use', or on the only " +
+				"one this account can see; --network names another. Sign in with 'meshp login' " +
+				"first.",
+			verbs: []command{
+				{
+					name: "list",
+					help: "List what each route group in a network carries",
+					about: "Lists the network's route groups, with the kind of each, what it carries, and " +
+						"how devices choose among the ones offering to carry it.",
+					run: cmdRouteGroupList,
+				},
+				{
+					name: "show",
+					args: "<group>",
+					help: "Show one group: its policy, the devices carrying it and their health",
+					about: "Shows one route group: what it carries, how devices choose among the ones " +
+						"offering it, and each of those with its priority, state and health.",
+					run: cmdRouteGroupShow,
+				},
+				{
+					name: "create",
+					args: "<slug>",
+					help: "Create a group of prefixes for devices to carry, or an exit",
+					about: "Creates a route group. Say what it carries: --prefix with a comma-separated " +
+						"list, such as 192.168.10.0/24, or --kind egress for an exit, which takes " +
+						"all of every device's internet traffic.\n\n" +
+						"Nothing carries it until 'meshp route-group advertise' offers a device.",
+					run: cmdRouteGroupCreate,
+				},
+				{
+					name: "delete",
+					args: "<group>",
+					help: "Remove a group, and every offer to carry it",
+					about: "Removes a route group. Every device stops routing what it carried through " +
+						"the mesh, and every offer to carry it goes too. It asks first unless --yes " +
+						"is given.",
+					run: cmdRouteGroupDelete,
+				},
+				{
+					name: "advertise",
+					args: "<group> <device>",
+					help: "Offer a device to carry a group, or change how it is offered",
+					about: "Offers a device to carry a route group. A lower --priority is preferred, " +
+						"and devices at the same priority share the traffic by --weight.\n\n" +
+						"For a device already offered, only the flags you give change; the rest stay " +
+						"as they are.",
+					run: cmdRouteGroupAdvertise,
+				},
+				{
+					name: "withdraw",
+					args: "<group> <device>",
+					help: "Stop a device carrying a group",
+					about: "Stops a device carrying a route group. Devices routing through it move to " +
+						"another, if there is one; if it was the last, nothing carries the group until " +
+						"another is offered. It asks first unless --yes is given.",
+					run: cmdRouteGroupWithdraw,
+				},
+				{
+					name: "drain",
+					args: "<group> <device>",
+					help: "Let a device keep the traffic it has and take no more",
+					about: "Stops a device being newly chosen to carry a route group. Devices already " +
+						"using it go on using it: nothing is moved, so this alone does not make it " +
+						"safe to switch off.",
+					run: cmdRouteGroupDrain,
+				},
+				{
+					name: "undrain",
+					args: "<group> <device>",
+					help: "Put a drained or disabled device back in service for a group",
+					about: "Puts a drained or disabled device back in service for a route group, at the " +
+						"priority it had.",
+					run: cmdRouteGroupUndrain,
+				},
+				{
+					name: "failover",
+					args: "<group>",
+					help: "Show or set how patient devices are before moving to another",
+					about: "Shows how a device decides that the one carrying a group has failed, and " +
+						"when it goes back. With flags, sets it.\n\n" +
+						"The policy is replaced as a whole, so a field you do not name goes back to " +
+						"its default. A command that would do that to a field somebody has set is " +
+						"refused, and says which, unless --reset is given.",
+					run: cmdRouteGroupFailover,
+				},
+			},
+		},
+		{
+			name: "relay",
+			help: "Take a relay out of service and put it back; needs MESHP_ADMIN_TOKEN",
+			about: "The deployment's relays, which carry traffic between devices.\n\n" +
+				"A relay belongs to the deployment rather than to an organisation, so no role " +
+				"covers it and the credential 'meshp login' keeps is refused. These verbs need " +
+				"MESHP_ADMIN_TOKEN set to the value meshp-control runs with. It is read for each " +
+				"command and never stored.\n\n" +
+				"They act on the control plane you signed in to, or the one --control-url names.",
+			verbs: []command{
+				{
+					name: "list",
+					help: "List the relays, whether each is up, and what it holds",
+					about: "Lists this deployment's relays: whether each takes new sessions, whether it " +
+						"is answering the control plane, and how many sessions it holds. For one that " +
+						"has been drained or disabled it says whether it has emptied and can be " +
+						"switched off.\n\n" +
+						"\"unknown\" means the control plane has not heard from a relay, not that it is " +
+						"down: it may be unreachable from there, or older than the question.",
+					run: cmdRelayList,
+				},
+				{
+					name: "drain",
+					args: "<relay>",
+					help: "Send a relay no new sessions; the ones it has carry on",
+					about: "Stops sending a relay new sessions. The ones it has carry on, so nothing is " +
+						"cut off. It empties as devices reconnect for their own reasons, and 'meshp " +
+						"relay list' says when it has.",
+					run: cmdRelayDrain,
+				},
+				{
+					name: "disable",
+					args: "<relay>",
+					help: "Stop telling devices about a relay at all",
+					about: "Stops telling devices about a relay. Anything still using it loses that path " +
+						"the next time it reconnects. It asks first unless --yes is given.",
+					run: cmdRelayDisable,
+				},
+				{
+					name:  "enable",
+					args:  "<relay>",
+					help:  "Put a drained or disabled relay back in service",
+					about: "Puts a drained or disabled relay back in service.",
+					run:   cmdRelayEnable,
 				},
 			},
 		},
@@ -672,23 +942,34 @@ func defaultOf(f *flag.Flag) string {
 	return f.DefValue
 }
 
+// columnLimit is the widest a left-hand column gets.
+const columnLimit = 36
+
 // columns lays out a two-column list. The width comes from the widest thing being shown
-// rather than a number chosen once, so a command whose arguments push it past a fixed column
-// does not misalign the rest of the list.
+// rather than a number chosen once, up to columnLimit. A row wider than that puts its
+// description on the next line: sized to the widest row outright, one noun with nine verbs
+// pushed every other description in the help off the edge of a terminal.
 func columns(rows [][2]string) string { return columnsAt(rows, widest(rows)) }
 
 func columnsAt(rows [][2]string, width int) string {
 	var b strings.Builder
 	for _, r := range rows {
+		if len(r[0]) > width {
+			fmt.Fprintf(&b, "  %s\n  %-*s  %s\n", r[0], width, "", r[1])
+			continue
+		}
 		fmt.Fprintf(&b, "  %-*s  %s\n", width, r[0], r[1])
 	}
 	return b.String()
 }
 
+// widest is the width of the widest row that fits in columnLimit.
 func widest(rows [][2]string) int {
 	width := 0
 	for _, r := range rows {
-		width = max(width, len(r[0]))
+		if len(r[0]) <= columnLimit {
+			width = max(width, len(r[0]))
+		}
 	}
 	return width
 }

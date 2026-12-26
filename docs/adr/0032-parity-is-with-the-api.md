@@ -28,6 +28,35 @@ So the CLI reaches none of the 26 and advertises that it reaches most of them; t
 reaches three. Neither number is a design, and the difference between the two is not the
 interesting problem.
 
+> *2026-11-02, #213.* The tally above is the day this was written. The API now has 53 routes
+> (21 GET, 15 POST, 11 DELETE, 6 PUT; `POST …/acl/test` is the new one). Setting aside the
+> four machine flows and the two that open and close a browser session, **the CLI reaches 36
+> of the remaining 47**, and `--help` offers nothing that does not work: `device`, `network`,
+> `acl`, `dns` and `token` (#226–#234), then `user`, `role`, `route-group` and `relay`.
+>
+> Three nouns the old help advertised were not built, on purpose. **`group`**: no route reads
+> or writes groups — the tables have been unread since the first migration, and ADR-0024 says
+> they need a record of their own — and what does exist is roles, which `meshp role` binds.
+> **`exit`**: an exit is a route group of kind egress (ADR-0001), so listing and making them is
+> `route-group`, and the verb that would have been its own, `exit use`, has nothing behind it —
+> every device is offered every group and the agent chooses among advertisers (ADR-0003).
+> **`relay ping`**: the control plane asks each relay whether it is up (ADR-0036), and `relay
+> list` shows the answer. Nor are `device rename` or `device approve`: no route renames a
+> device, and memberships have a `pending` state that nothing sets.
+>
+> The `exit use` example under *Alternatives* describes a verb that turned out to have no
+> route behind it. The point it makes stands, and `route-group drain` makes it better: a POST
+> that re-sends an advertiser exactly as it is with one field changed, because the API
+> replaces an advertiser outright and an omitted priority is the most preferred one.
+>
+> **What the CLI still cannot reach is the parity gap Decision 1 measures**, eleven routes:
+> enrolment tokens (mint, list, revoke — the page mints them and the CLI does not, so adding a
+> device from a shell still starts with `curl`), the egress fail-closed setting (read and set), the
+> audit trail (which §2 names), everybody's tokens (list and revoke, which is what the day
+> somebody leaves needs), creating and listing organisations, and the caller's own
+> permissions. Relays are reached only with `MESHP_ADMIN_TOKEN`, because that is the only
+> credential their routes accept.
+
 Three things decide what follows.
 
 **The API is already the contract, and it has a third consumer.** ADR-0009 puts the core

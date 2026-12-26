@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -178,7 +179,7 @@ func TestHelpExitsZeroAndAMistakeDoesNot(t *testing.T) {
 		{[]string{"join", "--help"}, 0, "Usage:\n  meshp join <token>", "", true},
 		{[]string{"device", "--help"}, 0, "Verbs:", "", true},
 		{[]string{"device", "revoke", "--help"}, 0, "Usage:\n  meshp device revoke <name|id>", "", true},
-		{[]string{"device"}, 1, "", "takes a verb: list, revoke or forget", false},
+		{[]string{"device"}, 1, "", "takes a verb: list, show, revoke or forget", false},
 		{[]string{"device", "frob"}, 1, "", `unknown verb "frob"`, false},
 		{[]string{"status", "--bogus"}, 1, "", "'meshp status --help'", false},
 		{[]string{"wibble"}, 1, "", `unknown command "wibble"`, false},
@@ -288,5 +289,23 @@ func TestFlagsAreListedAsTheyAreTyped(t *testing.T) {
 		if strings.Contains(got, wrong) {
 			t.Errorf("has %q:\n%s", wrong, got)
 		}
+	}
+}
+
+// One noun with many verbs used to set the width of the whole help, pushing every other
+// description past the edge of a terminal. It takes a second line instead.
+func TestAWideRowDoesNotWidenTheColumn(t *testing.T) {
+	wide := strings.Repeat("x", columnLimit+1)
+	lines := strings.Split(strings.TrimRight(columns([][2]string{
+		{"short", "first"}, {wide, "second"}, {"medium-ish", "third"},
+	}), "\n"), "\n")
+	want := []string{
+		"  short       first",
+		"  " + wide,
+		"              second",
+		"  medium-ish  third",
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
 }

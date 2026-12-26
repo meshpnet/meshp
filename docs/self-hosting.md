@@ -102,6 +102,23 @@ create accounts across the organisation it belongs to.
 `GET /api/v1/permissions` lists the catalogue;
 `GET /api/v1/organizations/{id}/roles` lists what this deployment can grant.
 
+From the command line, once you have signed in with `meshp login`:
+
+```bash
+meshp role list                                   # what can be granted
+meshp role show operator                          # what one role allows
+meshp user create alice@example.com --role reader # asks for her password twice
+meshp role grant operator alice@example.com --network branch
+meshp role revoke operator alice@example.com --network branch
+meshp user suspend alice@example.com              # sessions end, tokens are refused
+meshp user password alice@example.com             # set hers; with no address, change yours
+```
+
+A grant without `--network` reaches the whole organisation, and a revoke without it takes
+away only the organisation-wide grant — never one narrowed to a network that the command did
+not name. Nothing is emailed: an account is made with a password you choose and hand over,
+because a deployment need not have a mail server.
+
 **Scripts and CI use API tokens, not passwords and not the bootstrap secret.** A token
 belongs to the person who minted it, carries the permissions they name — intersected with
 what they hold *at the time it is used*, so demoting somebody demotes their tokens — and is
@@ -174,7 +191,21 @@ curl -fsS -X PUT -H "Authorization: Bearer $MESHP_BOOTSTRAP" \
   http://localhost:8080/api/v1/relays/relay1/state
 ```
 
-`GET /api/v1/relays` lists them with their states. Three states:
+`GET /api/v1/relays` lists them with their states. Or from the command line, which takes the
+same secret from the environment for each command and never writes it down:
+
+```bash
+export MESHP_ADMIN_TOKEN=...      # the value meshp-control runs with
+meshp relay list                  # which are up, and whether a drained one has emptied
+meshp relay drain relay1
+meshp relay enable relay1         # back in service, from draining or disabled
+```
+
+No role grants this and `meshp login`'s token is refused: a relay belongs to the deployment
+rather than to an organisation, so the routes take only the bootstrap secret (#128).
+`meshp relay disable` is the third state, and asks before it acts.
+
+Three states:
 
 | | |
 | --- | --- |
@@ -460,7 +491,7 @@ is after a weekend or a closed laptop.
 
 ## What is not here yet
 
-Users, roles and sessions — the admin API is one shared token. Multi-tenant management,
+Multi-tenant management,
 white-label branding and billing live in the hosted service rather than here (ADR-0009); the
 boundary is an API rather than a licence, and nothing in this repository is crippled to
 create it.
