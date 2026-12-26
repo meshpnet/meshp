@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -92,6 +93,20 @@ func Held(ctx context.Context) bool {
 func (l *Lock) ApplyLock(ctx context.Context, iface string, endpoints []netip.AddrPort, excluded []netip.Prefix, preventDNSLeaks bool) error {
 	if iface == "" {
 		return remove(ctx)
+	}
+	// pf will load a rule naming an interface the machine does not have, and match nothing
+	// with it. For the rule that passes the tunnel's traffic that is a lock refusing the very
+	// traffic it exists to let through, installed without a word: #248, where the reconciler
+	// handed this meshp's label for a utun and a laptop failing closed carried nothing.
+	//
+	// So the name is checked before anything is loaded, and a name nothing answers to is an
+	// error — the state applyEgress already knows how to report: the lock cannot be
+	// installed, so the route is not claimed and the group is unhonoured. The Windows lock has
+	// always failed this way, because it has to turn the name into an adapter first; this is
+	// the same refusal for a platform whose firewall never asks.
+	if _, err := net.InterfaceByName(iface); err != nil {
+		return fmt.Errorf("pf: %q is not an interface this machine has, so a lock passing the "+
+			"tunnel's traffic on it would refuse all of it: %w", iface, err)
 	}
 	script, err := RenderLock(LockSpec{
 		Interface: iface, Endpoints: endpoints, Excluded: excluded,

@@ -448,6 +448,9 @@ func lookup(name string) (*net.Interface, bool, error) {
 // skip rather than fail.
 func privileged() bool { return os.Geteuid() == 0 }
 
+// KernelName is the name given, because on Linux the interface is created with it.
+func (l *linux) KernelName(name string) (string, error) { return name, nil }
+
 // TunnelAddresses reports the addresses on every WireGuard interface this host has.
 //
 // wgctrl names the devices and netlink is asked for each one's addresses. The two halves

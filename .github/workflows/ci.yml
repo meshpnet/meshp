@@ -727,9 +727,10 @@ jobs:
       # the router the label meshp0, which on macOS names nothing. wglink's claim test uses
       # the label too, but builds its own carve-out, so what the reconciler passes was never
       # what anything here claimed with. TestAFullTunnelIsClaimedTheWayTheAgentClaimsIt
-      # converges a real utun through Apply and asks route(8) where packets would go — the
-      # routing table rather than traffic, because a hosted runner has no advertiser to send
-      # traffic to.
+      # converges a real utun through Apply, failing closed, and asks route(8) where packets
+      # would go. It also sends two: one that must reach the utun and one the lock must refuse,
+      # because the lock was handed the label as well (#248). Neither needs an advertiser, which
+      # a hosted runner does not have.
       #
       # -p 1 as root, because two packages now take this runner's default route, wglink's
       # claim test and that one, and go test runs package binaries side by side. Both claim

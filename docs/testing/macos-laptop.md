@@ -14,9 +14,11 @@ that stopped every macOS device from claiming a full tunnel lived where the agen
 egress router its own name for the interface, `meshp0`, which on this platform names nothing —
 and all three were found on a laptop, because CI only ever claimed with what the router's own
 test assembled. `TestAFullTunnelIsClaimedTheWayTheAgentClaimsIt` in `internal/tunnel` now
-converges a real utun through the reconciler, under that name, and asks the routing table
-where packets would go. What it cannot do is send one through an advertiser, because a hosted
-runner has none — check 0 below is the only thing that does.
+converges a real utun through the reconciler, under that name and failing closed, and checks
+that the routing table points into the tunnel, that a packet reaches the utun, and that the lock
+refuses one sent around it. The lock had been handed the same wrong name (#248). What the test
+cannot do is carry a packet through an advertiser, because a hosted runner has none — check 0
+below is the only thing that does.
 
 **Run this before tagging a release, and before merging anything that touches
 `internal/wglink`, `internal/pf` or `internal/resolved` on macOS.** Record the results in the
@@ -62,9 +64,10 @@ log is in front of you.
 ### 0. A full tunnel carries traffic, failing closed
 
 The half of #200 that CI cannot reach. The claim test asserts that internet-bound
-destinations route into the utun and that the relay and the control plane route around it,
-but nothing on a hosted runner can say whether a packet sent that way arrives anywhere. Every
-egress check after this one assumes it does.
+destinations route into the utun, that the relay and the control plane route around it, and
+that the lock lets the first out and refuses what tries to leave by the LAN — but nothing on a
+hosted runner can say whether a packet sent into the tunnel arrives anywhere. Every egress
+check after this one assumes it does.
 
 1. With the route group assigned and `fail_closed` **enforced**, confirm the claim:
    `route -n get 1.1.1.1` names a `utun` interface, and `route -n get <relay address>` names
@@ -73,11 +76,10 @@ egress check after this one assumes it does.
 
 **Pass:** the address is the advertiser's, not the one this network gives you.
 
-**Run it failing closed, not with `fail_closed` disabled.** CI's claim test declines the lock
-for its own reasons, so this is the only place the two meet. The lock decides what may leave,
-and it is told which interface is the tunnel by the agent's name for it — the same name that
-was not the kernel's three times over in #200. A full tunnel that carries traffic with
-fail-closed off and nothing with it on has found that.
+**Run it failing closed, not with `fail_closed` disabled.** It is the default, and it is the
+half that had never been run: until #248 the lock was told to let traffic out on `meshp0`,
+which is not an interface on macOS, so it refused everything the tunnel carried. A full tunnel
+that carries traffic with fail-closed off and nothing with it on is that bug come back.
 
 ### 1. Sleep and wake
 

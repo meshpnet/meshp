@@ -78,6 +78,21 @@ type Link interface {
 	// through a gateway as ours, and a claim that fails on it fails the same way (#207).
 	TunnelAddresses() ([]netip.Prefix, error)
 
+	// KernelName is the operating system's name for the interface meshp calls name.
+	//
+	// The same name on Linux and Windows, where the interface is created with meshp's name.
+	// Not on macOS, where the kernel names a utun itself and meshp's name is a label in a
+	// name file (ADR-0015). Anything that hands the interface to the kernel — a route, a
+	// firewall rule — needs this one, and #200 and #248 were four places handed the label.
+	//
+	// Asked of the link because the link made the interface and is the only thing that knows
+	// the answer; anything else reading the name file is a second copy of a detail that is
+	// this package's to change. On macOS a label with nothing behind it is an error rather
+	// than the label passed back, because a name the kernel does not have matches nothing —
+	// silently, in pf's case. Linux and Windows return the name they were given, which is
+	// what they have always been handed.
+	KernelName(name string) (string, error)
+
 	// Close releases the netlink and control sockets.
 	Close() error
 }
