@@ -90,8 +90,13 @@ jobs:
 
       # The packages that decide addressing and where traffic goes are gated, not
       # merely measured. Everything else is reported for information.
+      #
+      # pipefail, here and in every step that pipes a check into tee: the default shell takes
+      # tee's exit status for the step's, so without it a failing check reports success. It did:
+      # two packages sat below their floor on main with this job green.
       - name: coverage floors
         run: |
+          set -o pipefail
           {
             echo "### Coverage"
             echo
@@ -167,6 +172,7 @@ jobs:
       # compiled by the meshp-ios repository.
       - name: every shipping platform compiles
         run: |
+          set -o pipefail
           {
             echo "### Cross compilation"
             echo
@@ -240,6 +246,7 @@ jobs:
           MESHP_TEST_DATABASE_URL: postgres://meshp:meshp@localhost:5432/meshp?sslmode=disable
         run: |
           chmod +x scripts/migrate-check.sh
+          set -o pipefail
           {
             echo "### Migrations"
             echo
@@ -286,6 +293,7 @@ jobs:
 
       - name: coverage floor
         run: |
+          set -o pipefail
           {
             echo "### Integration coverage"
             echo
