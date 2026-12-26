@@ -1,7 +1,19 @@
 # ADR-0007: ACLs are enforced at the destination, in the agent
 
-- **Status:** accepted
+- **Status:** accepted, amended for its platforms and its fallback by [ADR-0033](0033-where-policy-is-enforced-and-who-may-hold-it.md)
 - **Date:** 2026-08-10
+
+> **The mechanisms and the fallback below are superseded; the decision is not.** Policy is
+> still enforced inbound at the destination, by the agent, as the authoritative check. What
+> ADR-0033 changed is where: WFP under ADR-0030's provider on Windows, and on macOS a pf anchor
+> beside ADR-0026's lock rather than a network extension the product does not have. It also
+> found that the "coarse fallback" this record leans on — host-level enforcement by narrowing
+> which peers a device is sent — was never built: every device is sent every other (ADR-0008's
+> scoping has not arrived), so a device with no filter enforces nothing at all. The refusal
+> sentence in the Decision is therefore broader than it reads. A device that has said
+> `packet_filter: false` is refused at enrolment, and a policy is refused at publishing, unless
+> the policy admits every device to it on every protocol and port — the one policy such a
+> device keeps — and the overview reports whatever slipped past both.
 
 ## Context
 

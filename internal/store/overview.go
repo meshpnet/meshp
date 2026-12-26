@@ -54,6 +54,12 @@ type OverviewDevice struct {
 	// (ADR-0012); whether the session exists changes only when a device connects or goes
 	// away, which is cheap enough to keep where every replica can see it.
 	ConnectedSince *time.Time
+
+	// PolicyUnenforced is a device this network's policy asks to refuse traffic, which has
+	// said it cannot enforce a packet filter (ADR-0033). Enrolment and publishing refuse to
+	// create this; it is here for what they could not refuse — a device placed before it had
+	// said, or one that has since stopped being able to.
+	PolicyUnenforced bool
 }
 
 // OverviewAdvertiser is one device offering to carry a route group's prefixes.
@@ -155,6 +161,23 @@ func (s *Store) NetworkOverview(ctx context.Context, networkID uuid.UUID, device
 			out.DevicesTruncated = true
 			rows = rows[:deviceLimit]
 		}
+
+		// Which of them the policy cannot be kept by, read in the same transaction so the
+		// answer describes the devices listed beside it. A stored policy this build cannot
+		// read leaves the question unanswered rather than the page unavailable: every session
+		// in the network is already failing on it, and an overview that also failed would
+		// hide the network from the person who has to go and fix it.
+		unenforced := map[uuid.UUID]bool{}
+		gaps, err := UnenforcedIn(ctx, q, networkID)
+		switch {
+		case errors.Is(err, errPolicyUnusable):
+		case err != nil:
+			return err
+		}
+		for _, g := range gaps {
+			unenforced[g.MembershipID] = true
+		}
+
 		out.Devices = make([]OverviewDevice, 0, len(rows))
 		for _, row := range rows {
 			device := OverviewDevice{
@@ -172,6 +195,8 @@ func (s *Store) NetworkOverview(ctx context.Context, networkID uuid.UUID, device
 				// Set by whichever replica is holding the session, so this is true across
 				// all of them rather than only for the one being asked.
 				ConnectedSince: row.ConnectedSince,
+
+				PolicyUnenforced: unenforced[row.MembershipID],
 			}
 			// Nil where a membership has never opened a session and so has no state row.
 			// Zero is the right reading of that — it has applied nothing — and it is also

@@ -106,6 +106,20 @@ func (s *Store) PublishPolicy(ctx context.Context, req PublishPolicyRequest) (Po
 			return err
 		}
 
+		// Whether every device this now applies to can keep it, asked of the policy this
+		// transaction has just raised (ADR-0033). After the bump and not before: the bump
+		// locks the network's row, and enrolment asks the same question after taking the
+		// same lock, so a device joining while this publishes is either seen here or sees
+		// this policy — never neither, which is how a laptop with no filter would end up
+		// under a policy nobody was ever told it could not keep.
+		unenforced, err := UnenforcedIn(ctx, q, req.NetworkID)
+		if err != nil {
+			return err
+		}
+		if len(unenforced) > 0 {
+			return &UnenforceableError{Devices: unenforced}
+		}
+
 		metadata, _ := json.Marshal(map[string]any{
 			"policy_version": row.Version,
 			"rules":          len(req.Document.Rules),
@@ -163,16 +177,8 @@ func (s *Store) PolicyDevices(ctx context.Context, networkID uuid.UUID) ([]acl.D
 
 	out := make([]acl.Device, 0, len(rows))
 	for _, row := range rows {
-		device := acl.Device{Key: row.WireguardPublicKey, Tags: row.Tags}
-		for _, addr := range []*netip.Addr{row.AddressV4, row.AddressV6} {
-			if addr == nil {
-				continue
-			}
-			unmapped := addr.Unmap()
-			device.Addresses = append(device.Addresses,
-				netip.PrefixFrom(unmapped, unmapped.BitLen()))
-		}
-		if len(device.Addresses) == 0 {
+		device, ok := policyDevice(row)
+		if !ok {
 			// A member with no address cannot be a source or a destination, and including
 			// it would put an empty device in every tag it carries.
 			continue

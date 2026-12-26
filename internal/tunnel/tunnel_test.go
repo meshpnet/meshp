@@ -1110,6 +1110,29 @@ func TestAPolicyOnAHostThatCannotFilterIsReported(t *testing.T) {
 	}
 }
 
+// A policy that lets every device reach this one on everything asks a host with no filter
+// to refuse nothing, so that host keeps it (ADR-0033). Reporting `filter` here would leave
+// the one placement the control plane allows for such a device permanently unconverged —
+// and the early return that report takes would skip egress, routes and names besides.
+func TestAPolicyAdmittingEveryDeviceIsKeptByAHostThatCannotFilter(t *testing.T) {
+	link := newFakeLink()
+	r := New(link, membership(), nil, nil, nil)
+
+	open := allowAll()
+	open.AdmitsEveryDevice = true
+	unapplied, err := r.Apply(context.Background(),
+		stateWithFilter(4, open, peer(bobKey, "100.90.0.2/32")))
+	if err != nil {
+		t.Fatalf("a policy asking this host to refuse nothing was reported as failing: %v", err)
+	}
+	if len(unapplied) != 0 {
+		t.Errorf("unapplied = %v, want nothing", unapplied)
+	}
+	if got := r.Status().AppliedVersion; got != 4 {
+		t.Errorf("applied version = %d, want 4: the apply stopped before it finished", got)
+	}
+}
+
 // The same when the filter exists and refuses.
 func TestAFilterThatFailsIsReportedRatherThanIgnored(t *testing.T) {
 	link := newFakeLink()

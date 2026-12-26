@@ -3,15 +3,18 @@ package api
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/meshpnet/meshp/internal/enroll"
 	"github.com/meshpnet/meshp/internal/httpx"
 	dbgen "github.com/meshpnet/meshp/internal/store/gen"
+	meshpv1 "github.com/meshpnet/meshp/proto/gen/meshp/v1"
 )
 
 // --- device endpoints -------------------------------------------------------
@@ -57,6 +60,11 @@ type redeemRequest struct {
 	OS           string `json:"os,omitempty"`
 	OSVersion    string `json:"os_version,omitempty"`
 	AgentVersion string `json:"agent_version,omitempty"`
+
+	// Capabilities is AgentCapabilities in its JSON form, the claims a session hello carries,
+	// sent here as well so a placement can be decided on them (ADR-0033). Raw, because the
+	// protocol's own decoder reads it rather than a struct kept in step with it by hand.
+	Capabilities json.RawMessage `json:"capabilities,omitempty"`
 }
 
 func (s *Server) handleRedeem(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +91,18 @@ func (s *Server) handleRedeem(w http.ResponseWriter, r *http.Request) {
 			"signature must be standard base64")
 		return
 	}
+	var capabilities *meshpv1.AgentCapabilities
+	if len(req.Capabilities) > 0 && string(req.Capabilities) != "null" {
+		capabilities = &meshpv1.AgentCapabilities{}
+		// Unknown fields discarded rather than refused, unlike the body around them: a
+		// claim this build has no field for is a newer agent describing itself, and it
+		// decides nothing here. The fields that do decide something are read strictly.
+		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(req.Capabilities, capabilities); err != nil {
+			httpx.Error(w, s.log, http.StatusBadRequest, "bad_request",
+				"capabilities must be an object of the agent's capabilities")
+			return
+		}
+	}
 
 	source := sourceAddr(r)
 	res, err := s.enroll.Redeem(r.Context(), enroll.RedeemRequest{
@@ -96,6 +116,7 @@ func (s *Server) handleRedeem(w http.ResponseWriter, r *http.Request) {
 		OS:                 req.OS,
 		OSVersion:          req.OSVersion,
 		AgentVersion:       req.AgentVersion,
+		Capabilities:       capabilities,
 		SourceIP:           source,
 	})
 	if err != nil {

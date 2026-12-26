@@ -558,14 +558,24 @@ func (r *Reconciler) Apply(ctx context.Context, state *peerset.Set) ([]string, e
 // would see them return to zero on every reconcile tick.
 func (r *Reconciler) applyFilter(ctx context.Context, iface string, want *meshpv1.PacketFilter) []string {
 	if r.filter == nil {
-		if want == nil {
+		// Nothing to enforce, or nothing this host would have to refuse: a policy that lets
+		// every device reach this one on everything is kept by a host that admits
+		// everything. Its outbound half fails fast where it can and is enforced, as the
+		// boundary, at each destination (ADR-0007), so there is nothing here this device is
+		// failing to do (ADR-0033).
+		if want == nil || want.GetAdmitsEveryDevice() {
 			return nil
 		}
 		// A policy arrived for a host that cannot enforce one. Not an error to retry — no
 		// amount of reapplying will make nftables appear — but it must be reported, or the
 		// device would look converged while permitting everything its policy denies.
+		//
+		// The control plane refuses to put a device that has said so into such a network,
+		// and refuses to publish such a policy over one (ADR-0033). This is what is left: a
+		// device placed before it had said, or one that has stopped being able to.
 		r.log.Error("this network has a policy and this host cannot enforce it",
-			"hint", "the control plane should not place a device with packet_filter: false in this network")
+			"hint", "the control plane reports this device's policy as unenforced; "+
+				"give it a rule from \"*\" on every protocol and port, or move it to another network")
 		return []string{"filter"}
 	}
 

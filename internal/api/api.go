@@ -550,6 +550,11 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) error {
 	return nil
 }
 
+// codePacketFilterRequired is the one code for a device that cannot keep its network's
+// policy, whichever order it happened in: refused at enrolment, refused at publishing, and
+// reported on the overview (ADR-0033). One code so a consumer counting it counts one thing.
+const codePacketFilterRequired = "packet_filter_required"
+
 // failure describes how a known error is reported.
 type failure struct {
 	status  int
@@ -595,6 +600,13 @@ var knownFailures = []struct {
 	{enroll.ErrDeviceRevoked, failure{http.StatusForbidden, "device_revoked", "this device has been revoked"}},
 	{enroll.ErrWireGuardKeyInUse, failure{http.StatusConflict, "key_in_use", "that WireGuard key is already in use; generate a fresh one for each network"}},
 	{enroll.ErrNoAddressPool, failure{http.StatusConflict, "no_address_pool", "that network has no address pool to allocate from"}},
+	// Named after the capability, which is what the person at the device can look up, and the
+	// same code publishing a policy answers with when it is refused for the same reason
+	// (ADR-0033). The fix is the administrator's, so the message says what they would do.
+	{enroll.ErrPacketFilterRequired, failure{http.StatusConflict, codePacketFilterRequired,
+		"this network's policy limits what may reach this device, and this device cannot enforce a " +
+			"packet filter (packet_filter: false), so nothing would enforce that here; an administrator " +
+			"can give it a rule from \"*\" on every protocol and port, or it can join another network"}},
 	{ipam.ErrExhausted, failure{http.StatusConflict, "pool_exhausted", "that network's address pool is full"}},
 	{ipam.ErrAllQuarantined, failure{http.StatusConflict, "pool_cooling_down", "every free address in that network is in its reuse cooldown"}},
 }
@@ -621,6 +633,19 @@ func (s *Server) respondError(w http.ResponseWriter, r *http.Request, err error)
 		s.log.Info("request refused",
 			"path", logx.Safe(r.URL.Path), "code", "invalid", "error", logx.SafeError(err))
 		httpx.Error(w, s.log, http.StatusBadRequest, "invalid", invalid.Message)
+		return
+	}
+
+	// A policy refused because devices in the network could not keep it (ADR-0033). A
+	// conflict rather than an invalid document — the same document is fine in a network
+	// without those devices — and the message names them, because they are what the person
+	// who sent it has to act on. Names are chosen by whoever enrolled a device, so the log
+	// gets them through SafeError for the reason the branch above gives.
+	var unenforceable *store.UnenforceableError
+	if errors.As(err, &unenforceable) {
+		s.log.Info("request refused",
+			"path", logx.Safe(r.URL.Path), "code", codePacketFilterRequired, "error", logx.SafeError(err))
+		httpx.Error(w, s.log, http.StatusConflict, codePacketFilterRequired, unenforceable.Message())
 		return
 	}
 

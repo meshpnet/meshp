@@ -745,3 +745,45 @@ func (q *Queries) TakenDNSLabels(ctx context.Context, arg TakenDNSLabelsParams) 
 	}
 	return items, nil
 }
+
+const updateDeviceCapabilities = `-- name: UpdateDeviceCapabilities :one
+UPDATE devices
+SET capabilities = $2, updated_at = now()
+WHERE id = $1
+RETURNING id, organization_id, user_id, name, hostname, os, os_version, agent_version, identity_public_key, capabilities, created_at, updated_at, last_seen_at, revoked_at, revoked_reason
+`
+
+type UpdateDeviceCapabilitiesParams struct {
+	ID           uuid.UUID
+	Capabilities []byte
+}
+
+// Record what a device says it can do, as it last said it.
+//
+// Written on enrolment and on every session hello, because it changes: an agent upgraded to
+// a build with a packet filter on its platform can enforce a policy it could not, and a
+// host whose nftables was removed cannot enforce one it could. What the control plane
+// refuses and reports is decided from this (ADR-0033), so it has to be what the device said
+// most recently rather than what it said the day it joined.
+func (q *Queries) UpdateDeviceCapabilities(ctx context.Context, arg UpdateDeviceCapabilitiesParams) (Device, error) {
+	row := q.db.QueryRow(ctx, updateDeviceCapabilities, arg.ID, arg.Capabilities)
+	var i Device
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.UserID,
+		&i.Name,
+		&i.Hostname,
+		&i.Os,
+		&i.OsVersion,
+		&i.AgentVersion,
+		&i.IdentityPublicKey,
+		&i.Capabilities,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastSeenAt,
+		&i.RevokedAt,
+		&i.RevokedReason,
+	)
+	return i, err
+}

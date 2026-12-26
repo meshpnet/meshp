@@ -10,16 +10,20 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/meshpnet/meshp/internal/controlurl"
 	"github.com/meshpnet/meshp/internal/keys"
+	meshpv1 "github.com/meshpnet/meshp/proto/gen/meshp/v1"
 )
 
 // Client talks to a control plane's enrolment endpoints.
@@ -76,6 +80,10 @@ type JoinRequest struct {
 	OS           string
 	OSVersion    string
 	AgentVersion string
+
+	// Capabilities is what this device says it can do, for the control plane to decide the
+	// placement on (ADR-0033). Nil sends nothing, which is what an older agent did.
+	Capabilities *meshpv1.AgentCapabilities
 }
 
 // JoinResult is what the control plane assigned.
@@ -100,7 +108,7 @@ func (c *Client) Join(ctx context.Context, req JoinRequest) (JoinResult, error) 
 	// them here would produce a signature over something else.
 	signature := req.Identity.Sign(challenge)
 
-	body := map[string]string{
+	body := map[string]any{
 		"token":                req.Token,
 		"identity_public_key":  base64.StdEncoding.EncodeToString(req.Identity.Public),
 		"challenge":            base64.StdEncoding.EncodeToString(challenge),
@@ -115,12 +123,47 @@ func (c *Client) Join(ctx context.Context, req JoinRequest) (JoinResult, error) 
 			body[k] = v
 		}
 	}
+	if req.Capabilities != nil {
+		// Every field present, false included: a false that proto3 leaves out would reach
+		// the control plane as a device that said nothing, which it reads as "unknown" and
+		// does not refuse — the opposite of what this device is saying.
+		encoded, err := protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}.Marshal(req.Capabilities)
+		if err != nil {
+			return JoinResult{}, fmt.Errorf("enrollclient: encoding capabilities: %w", err)
+		}
+		body["capabilities"] = json.RawMessage(encoded)
+	}
 
 	var out JoinResult
-	if err := c.post(ctx, "/api/v1/enroll", body, &out); err != nil {
+	err = c.post(ctx, "/api/v1/enroll", body, &out)
+	if _, sent := body["capabilities"]; sent && olderControlPlane(err) {
+		// A control plane from before ADR-0033, which refuses a field it does not know —
+		// deliberately, so a misspelling is not mistaken for an absence. It has no use for
+		// the claim either: nothing there refuses a placement on it. Asked again without it,
+		// which is the request it was built to answer; the challenge is self-verifying, so
+		// the same one is still good. The session hello carries the claim once there is one.
+		delete(body, "capabilities")
+		err = c.post(ctx, "/api/v1/enroll", body, &out)
+	}
+	if err != nil {
 		return JoinResult{}, err
 	}
 	return out, nil
+}
+
+// olderControlPlane reports whether a refusal is a control plane that predates the
+// capabilities field saying so.
+//
+// Matched on the sentence those builds produce, which is fixed in every release that has it:
+// the body decoder rejects unknown fields and reports which. Narrow on purpose — a 400 for
+// any other reason must reach the person enrolling, not be retried into a different error.
+func olderControlPlane(err error) bool {
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	return apiErr.Status == http.StatusBadRequest && apiErr.Code == "bad_request" &&
+		strings.Contains(apiErr.Message, `unknown field "capabilities"`)
 }
 
 // challenge asks for bytes to sign.
