@@ -8,13 +8,13 @@
 // local socket. Nothing here generates or stores key material: that belongs to the
 // privileged process, not to whoever happens to run the CLI.
 //
-// Today it does seven things, all of them about this device: signing in, enrolling,
-// bringing the tunnel up and down, and reporting. Everything an administrator does to a
-// network is on the HTTP API and reachable from the web interface, and not from here yet
-// — ADR-0032 makes closing that a commitment rather than an intention, and says the
-// grammar it will follow when it does: noun then verb, `meshp device list`, in one flat
-// namespace where what a caller may do is decided by the permissions on their token
-// rather than by which subcommand tree they found.
+// Two kinds of command share the name. The bare verbs — join, up, down, status, doctor —
+// are about this device and talk to meshpd. The nouns — device, network, user, role, acl,
+// dns, route-group, relay, token — administer a control plane over its HTTP API with the
+// credential `meshp login` keeps (ADR-0031), as a client of that API and nothing more
+// (ADR-0032). Noun then verb, `meshp device list`, in one flat namespace where what a
+// caller may do is decided by the permissions on their token rather than by which
+// subcommand tree they found.
 package main
 
 import (

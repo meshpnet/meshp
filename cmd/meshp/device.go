@@ -25,6 +25,12 @@ import (
 // Reading these routes rather than adding to them is deliberate. A verb that needed an
 // endpoint shaped for it would be a verb defining the API, and ADR-0009 makes the API the
 // contract that three clients share.
+//
+// Which is also why #213's `device rename` and `device approve` are not here. No route
+// renames a device: its name is what it enrolled with. And nothing approves one, because
+// nothing waits to be approved — memberships carry a `pending` state in the schema that no
+// code sets, and enrolling with a valid token makes a device active. Both would be new
+// capability, which belongs in the API first and in every client at once (ADR-0032 §5).
 
 // network is one row of GET /api/v1/networks.
 type network struct {
