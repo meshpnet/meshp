@@ -443,7 +443,9 @@ if [ "$tunnel_possible" = "1" ]; then
   if command -v wg >/dev/null 2>&1; then
     wg show meshp0 allowed-ips | grep -qE "100\.90\.${OCTET}\.2/32" \
       || { wg show meshp0 >&2; fail "the peer is not configured on the interface"; }
-    if wg show meshp0 allowed-ips | grep -qE "/(2[0-9]|1[0-9]|[0-9])\b"; then
+    # The first column is the peer's public key, and base64 has '/' in it: a key containing
+    # "/2+" reads as a /2. So the prefixes are looked at without the key beside them.
+    if wg show meshp0 allowed-ips | cut -f2- | grep -qE "/(2[0-9]|1[0-9]|[0-9])\b"; then
       wg show meshp0 allowed-ips >&2
       fail "a peer holds a prefix wider than a single host"
     fi
