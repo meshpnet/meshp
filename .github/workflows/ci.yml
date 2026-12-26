@@ -90,8 +90,13 @@ jobs:
 
       # The packages that decide addressing and where traffic goes are gated, not
       # merely measured. Everything else is reported for information.
+      #
+      # pipefail, here and in every step that pipes a check into tee: the default shell takes
+      # tee's exit status for the step's, so without it a failing check reports success. It did:
+      # two packages sat below their floor on main with this job green.
       - name: coverage floors
         run: |
+          set -o pipefail
           {
             echo "### Coverage"
             echo
@@ -167,6 +172,7 @@ jobs:
       # compiled by the meshp-ios repository.
       - name: every shipping platform compiles
         run: |
+          set -o pipefail
           {
             echo "### Cross compilation"
             echo
@@ -240,6 +246,7 @@ jobs:
           MESHP_TEST_DATABASE_URL: postgres://meshp:meshp@localhost:5432/meshp?sslmode=disable
         run: |
           chmod +x scripts/migrate-check.sh
+          set -o pipefail
           {
             echo "### Migrations"
             echo
@@ -286,6 +293,7 @@ jobs:
 
       - name: coverage floor
         run: |
+          set -o pipefail
           {
             echo "### Integration coverage"
             echo
@@ -915,10 +923,14 @@ jobs:
     steps:
       - name: report
         run: |
-          echo "results: ${{ join(needs.*.result, ', ') }}"
+          results="${{ join(needs.*.result, ',') }}"
+          echo "results: ${results}"
           # Skipped is acceptable: the pull-request-only jobs do not run on pushes
-          # to main. Failure and cancellation are not.
-          if echo "${{ join(needs.*.result, ',') }}" | grep -qE 'failure|cancelled'; then
+          # to main. Nothing else is, and that is written as what passes rather than what
+          # fails. It used to look for "failure" and "cancelled", and a job GitHub never found
+          # a machine for is neither: it is "abandoned", so this reported success for a commit
+          # the macOS job had not run a single step of.
+          if echo "${results}" | tr ',' '\n' | grep -qvxE 'success|skipped'; then
             echo "at least one required job did not pass"
             exit 1
           fi
