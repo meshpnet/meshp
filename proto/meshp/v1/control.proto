@@ -128,6 +128,30 @@ message StateDelta {
   // sits in. Present only when changed; an empty groups list inside a present
   // message means this device carries nothing, which is different from absent.
   AdvertisedRoutes advertised = 11;
+
+  // Where this deployment's control plane wants to be reached from now on
+  // (ADR-0034). On every state while an operator has one configured, and not
+  // versioned, so absent means nothing is announced now — in a delta too, unlike
+  // the fields above. An agent then stops trying an address announced earlier and
+  // keeps the one it has: absent is never an instruction to forget that.
+  ControlPlane control_plane = 12;
+}
+
+// ControlPlane is an address the control plane announces for itself.
+//
+// Desired state rather than a command, for the reason relay endpoints are
+// (ADR-0017): it is a deployment-wide fact that changes rarely, and a device that
+// reconnects must hear it again without anybody having to resend it. Sent with
+// every delta while an operator has one configured.
+//
+// An agent does not obey this. It validates the address exactly as `meshp join`
+// validates one, refuses to move from https to plaintext, completes an
+// authenticated session there — the challenge signed with its identity key, and a
+// ServerHello naming the network it already belongs to — and only then persists it
+// and moves. Until that succeeds it goes on using the address it has.
+message ControlPlane {
+  // A scheme and host only, as `meshp join --control-url` takes one.
+  string url = 1;
 }
 
 // AdvertisedRoutes is the advertiser's own half of a route group.

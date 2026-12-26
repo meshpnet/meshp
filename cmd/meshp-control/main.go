@@ -33,6 +33,7 @@ import (
 	"github.com/meshpnet/meshp/internal/api"
 	"github.com/meshpnet/meshp/internal/bus"
 	"github.com/meshpnet/meshp/internal/clock"
+	"github.com/meshpnet/meshp/internal/controlurl"
 	"github.com/meshpnet/meshp/internal/enroll"
 	"github.com/meshpnet/meshp/internal/httpx"
 	"github.com/meshpnet/meshp/internal/relaytoken"
@@ -95,6 +96,13 @@ func main() {
 		// so the port most likely to get through belongs first.
 		relays = flag.String("relays", os.Getenv("MESHP_RELAYS"),
 			"relays to offer agents, as id=host:port[,host:port][;id=...]")
+
+		// Where this control plane can be reached from now on, told to every agent in desired
+		// state (ADR-0034). For moving a deployment: set it while the old address still
+		// answers, and each agent moves once it has held an authenticated session at the new
+		// one. Unset, which is the default, announces nothing and moves nobody.
+		announceControlURL = flag.String("announce-control-url", os.Getenv("MESHP_ANNOUNCE_CONTROL_URL"),
+			"tell every agent to move to this address once it can hold a session there; empty announces nothing")
 
 		// How far back deltas can be built. An agent offline longer than this is sent a
 		// snapshot when it returns, which is correct but expensive — so this is the
@@ -183,6 +191,12 @@ func main() {
 		os.Exit(2)
 	}
 
+	announce, err := announcedControlURL(*announceControlURL)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "meshp-control: %v\n", err)
+		os.Exit(2)
+	}
+
 	tlsOpts := tlsconf.Options{
 		CertFile:     *tlsCert,
 		KeyFile:      *tlsKey,
@@ -205,6 +219,7 @@ func main() {
 		skipMigrate:     *skipMigrate,
 		deltaRetention:  *deltaRetention,
 		replicas:        *replicas,
+		announce:        announce,
 	}
 	if err := run(ctx, log, cfg); err != nil {
 		log.Error("meshp-control exited with error", "error", err)
@@ -224,6 +239,25 @@ type runConfig struct {
 	skipMigrate     bool
 	deltaRetention  time.Duration
 	replicas        int
+
+	// announce is the address agents are told to move to, already validated, or empty.
+	announce string
+}
+
+// announcedControlURL checks the address an operator wants agents told about.
+//
+// Validated by the rule agents apply to it, here, because the alternative is finding out from
+// a fleet: every agent would refuse the same typo on its own, each saying so in a log nobody
+// is reading, and the deployment would look as if it had announced a move that nothing made.
+func announcedControlURL(raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	validated, err := controlurl.Validate(raw)
+	if err != nil {
+		return "", fmt.Errorf("MESHP_ANNOUNCE_CONTROL_URL: %w", err)
+	}
+	return validated, nil
 }
 
 func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
@@ -341,12 +375,22 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 				"public_key", base64.StdEncoding.EncodeToString(issuer.PublicKey()))
 		}
 
+		if cfg.announce != "" {
+			// Said at startup, because it changes where every device in the deployment gets
+			// its configuration from, and somebody reading this log after the fact should not
+			// have to infer that from devices disappearing off one address.
+			log.Warn("announcing a new control-plane address to every agent",
+				"control_url", cfg.announce,
+				"note", "each agent moves only once it has held an authenticated session there, and keeps its current address until then")
+		}
+
 		sessionServer, err := session.NewServer(st, session.NewHub(), session.Config{
-			MasterSecret: cfg.secretKey,
-			RelayIssuer:  issuer,
-			Relays:       cfg.relays,
-			Clock:        clock.System{},
-			Log:          log,
+			MasterSecret:       cfg.secretKey,
+			RelayIssuer:        issuer,
+			Relays:             cfg.relays,
+			AnnounceControlURL: cfg.announce,
+			Clock:              clock.System{},
+			Log:                log,
 		})
 		if err != nil {
 			log.Error("could not start the control channel", "error", err)

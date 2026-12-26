@@ -370,6 +370,29 @@ func (r *Reconciler) WithChooser(c *routeprobe.Chooser) *Reconciler {
 	return r
 }
 
+// SetControlURL tells this reconciler its control plane has moved (ADR-0034).
+//
+// The address is the one thing a full tunnel's carve-out cannot do without: it is what stays
+// reachable outside the tunnel, so a device claiming a default route can still be told to stop
+// (ADR-0011). A reconciler that went on carving out the old address would keep a hole open to
+// somewhere this device no longer talks to and send its real control channel into the tunnel.
+//
+// Takes effect on the next pass; the caller runs one. Under the lock because Apply is entered
+// from the session and from the reconcile ticker, and a move arrives from neither.
+func (r *Reconciler) SetControlURL(controlURL string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.membership.ControlURL = controlURL
+}
+
+// membershipNow is this reconciler's membership as it stands, copied under the lock because
+// the control URL in it can change while a pass is running.
+func (r *Reconciler) membershipNow() Membership {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.membership
+}
+
 // Status is what the daemon reports about this tunnel.
 type Status struct {
 	Up             bool
@@ -400,7 +423,7 @@ func (r *Reconciler) Status() Status {
 // The returned components are the parts that did not converge, which the agent reports back
 // so the control plane knows this device is not where it says it is.
 func (r *Reconciler) Apply(ctx context.Context, state *peerset.Set) ([]string, error) {
-	want, unhonoured, err := Desired(r.membership, state, r.relay, r.chooser, r.claims, r.filter != nil, r.log)
+	want, unhonoured, err := Desired(r.membershipNow(), state, r.relay, r.chooser, r.claims, r.filter != nil, r.log)
 	if err != nil {
 		// A description the kernel would refuse, or one wgplan judged unsafe. Reported
 		// rather than approximated: applying part of a rejected configuration is how an

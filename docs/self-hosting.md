@@ -228,6 +228,70 @@ Terminating TLS at a reverse proxy instead is a perfectly good choice. The syste
 not force either way; it just has `CAP_NET_BIND_SERVICE` so it can hold 443 without running
 as root.
 
+### Moving the control plane
+
+A device reaches its control plane at the address it joined with, and keeps it until it is
+told otherwise. Putting TLS in front of a control plane that started on loopback, a new
+hostname, a new port — each is a move, and a device left at an address that no longer answers
+retries it forever. There are two ways to tell it, and neither involves editing a file on the
+device.
+
+**Announce the new address while the old one still answers.** This is the one that scales.
+
+1. Bring the new address up in front of the same deployment — the same database and the same
+   secrets. It is the same control plane somewhere else, not a new one: a device moves only to
+   a control plane that already knows it.
+2. Set it on every replica and restart them:
+
+   ```
+   MESHP_ANNOUNCE_CONTROL_URL=https://control.example.com
+   ```
+
+   Every replica, because a device hears whichever one it is attached to.
+3. Each device hears it with its next state and tries an authenticated session at the new
+   address — its identity key signing a challenge from the control plane there. Once that
+   succeeds it writes the address down and reconnects there. Tunnels and relayed traffic are
+   not interrupted.
+
+A device that cannot hold a session at the new address — DNS not pointed yet, a firewall, a
+certificate that does not verify — stays where it is and tries again, from once a minute
+backing off to once every thirty, so announcing before the new address is ready is fine.
+`meshp status` on that device says what is happening:
+
+```
+    control     http://127.0.0.1:8080
+      announced https://control.example.com, not moved: still using http://127.0.0.1:8080: …
+```
+
+Keep the old address answering until devices have moved. A device that was off for the whole
+window comes back to the old address, and if that has gone it needs the command below. Leaving
+the setting in place afterwards is harmless: a device already at the announced address does
+nothing with it.
+
+Announced the wrong address? Correct it or unset it, and restart the replicas. Devices that
+have not moved stop trying the old announcement as soon as they reconnect.
+
+Agents will not follow an announcement from `https` to plaintext. It arrives over the network,
+and what it would take away is the authentication on the channel that configures the device;
+that move has to be made on the device.
+
+**On the device, when the move was not announced in time:**
+
+```bash
+sudo meshp set-control-url https://control.example.com
+```
+
+The daemon holds an authenticated session at the new address before it writes anything down.
+If that fails nothing changes, and it says why — "nothing answered" and "the control plane
+there would not open a session for this device" are different problems. A device in networks
+on more than one control plane needs `--network` with the id `meshp status` shows.
+
+**What an announcement can and cannot do** is in ADR-0034. In short: it arrives on the same
+authenticated session as every peer and route a device is given, so it is no weaker than the
+rest of the configuration — but it does mean that somebody who compromised a control plane can
+move devices to an address that outlasts recovering it. After a compromise, check the
+`control` line in `meshp status` on your devices.
+
 ### Relays
 
 Tell the control plane where its relays are, and give it the private half of a signing key:
@@ -308,6 +372,9 @@ sudo launchctl bootstrap system /Library/LaunchDaemons/net.meshp.meshpd.plist
 ```bash
 sudo meshp join <token> --control-url https://control.example.com
 ```
+
+The address is the one the device keeps. If the control plane moves later, see
+[moving the control plane](#moving-the-control-plane) rather than re-enrolling.
 
 The Mac daemon is loaded into the **system** domain rather than a user's, because creating a
 utun goes through `PF_SYSTEM` and needs root — and because a device on a network should not

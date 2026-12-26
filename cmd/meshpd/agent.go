@@ -54,6 +54,15 @@ type agent struct {
 	state   *agentstate.State
 	running map[uuid.UUID]*sessionHandle
 
+	// moveMu serialises changes of control-plane address (ADR-0034). Separate from mu
+	// because a move holds it across an authenticated session somewhere else, which can take
+	// seconds, and status must not wait on that.
+	moveMu sync.Mutex
+
+	// moveRetryMin and moveRetryMax bound how often an announced address that would not
+	// hold a session is tried again. Set once, before any session starts.
+	moveRetryMin, moveRetryMax time.Duration
+
 	// link is the host's interface manager, opened once and shared: it holds netlink
 	// sockets, and a device in several networks would otherwise open a pair for each.
 	// Opened lazily on the first session, because it needs privileges and a daemon that
@@ -293,6 +302,7 @@ type sessionHandle struct {
 	client  *sessionclient.Client
 	applier *deviceApplier
 	relay   *relaylink.Link
+	mover   *controlMover
 	started time.Time
 }
 
@@ -330,6 +340,8 @@ func newAgent(ctx context.Context, log *slog.Logger, stateDir string, reconcileE
 		stateDir:       stateDir,
 		startedAt:      time.Now().UTC(),
 		reconcileEvery: reconcileEvery,
+		moveRetryMin:   defaultMoveRetryMin,
+		moveRetryMax:   defaultMoveRetryMax,
 		running:        make(map[uuid.UUID]*sessionHandle),
 		claims:         tunnel.NewClaims(),
 		zones:          zones,
@@ -434,6 +446,9 @@ func (a *agent) ensureSession(m agentstate.Membership) {
 		relay:        relay,
 		reconciler:   a.reconcilerFor(m, relayOrNil(relay), chooser, log),
 	}
+	// What this membership's control plane says about its own address, acted on only once a
+	// session there has proved it (ADR-0034).
+	mover := newControlMover(a, m.MembershipID, log)
 	client := sessionclient.New(sessionclient.Options{
 		ControlURL:   m.ControlURL,
 		Identity:     identity,
@@ -448,13 +463,17 @@ func (a *agent) ensureSession(m agentstate.Membership) {
 		// The same reconciler, asked a different question: what the tunnel it configured
 		// actually looks like. Nil on a platform with no data plane, where there is
 		// nothing to observe (#117).
-		Paths: pathsOrNil(applier.reconciler),
-		Log:   log,
+		Paths:         pathsOrNil(applier.reconciler),
+		Announcements: mover,
+		Log:           log,
 	})
 	a.running[m.MembershipID] = &sessionHandle{
-		cancel: cancel, client: client, applier: applier, relay: relay, started: time.Now().UTC(),
+		cancel: cancel, client: client, applier: applier, relay: relay, mover: mover,
+		started: time.Now().UTC(),
 	}
 	a.mu.Unlock()
+
+	go mover.run(sessionCtx)
 
 	// The relay connection is supervised alongside the session but not by it. A control
 	// channel dropping must not disturb networking that is already up (Invariant 15), and a
@@ -691,6 +710,14 @@ func (a *agent) Status(_ context.Context) (agentapi.Status, error) {
 				ms.ListenPort = handle.applier.reconciler.Status().ListenPort
 			}
 			ms.Relay = relayStatus(handle.relay)
+
+			// An announced address this device has not moved to. Shown only while it differs
+			// from where the device is: once a move lands, the announcement is history.
+			if announced, refusal := handle.mover.pending(); announced != "" {
+				if normalised, err := controlurl.Validate(announced); err != nil || normalised != m.ControlURL {
+					ms.ControlURLAnnounced, ms.ControlURLRefusal = announced, refusal
+				}
+			}
 		}
 		status.Memberships = append(status.Memberships, ms)
 	}

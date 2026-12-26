@@ -119,6 +119,15 @@ type MembershipStatus struct {
 	// Relay is how this device reaches peers it has no direct path to, which today is all
 	// of them (ADR-0002). Nil where there is no data plane to relay into.
 	Relay *RelayStatus `json:"relay,omitempty"`
+
+	// ControlURLAnnounced is an address the control plane has said it can now be reached at
+	// and this device has not moved to yet, with ControlURLRefusal saying why (ADR-0034).
+	//
+	// Reported because it is the one state of a move nobody could otherwise see: the control
+	// plane believes it has told every device, and a device that could not reach the new
+	// address looks exactly like one that was never told.
+	ControlURLAnnounced string `json:"control_url_announced,omitempty"`
+	ControlURLRefusal   string `json:"control_url_refusal,omitempty"`
 }
 
 // RelayStatus is what an operator needs when relaying is not working.
@@ -178,6 +187,36 @@ type JoinResponse struct {
 	InterfaceName string    `json:"interface_name"`
 	AddressV4     string    `json:"address_v4,omitempty"`
 	AddressV6     string    `json:"address_v6,omitempty"`
+}
+
+// SetControlURLRequest asks the daemon to reach a control plane somewhere else.
+//
+// The daemon validates the address as join does, and holds an authenticated session there
+// before it writes anything down (ADR-0034). A refusal leaves every membership where it was.
+type SetControlURLRequest struct {
+	ControlURL string `json:"control_url"`
+
+	// NetworkID picks one membership. Zero means every membership, which is only accepted
+	// when they all share one control plane — a device in two deployments has two control
+	// planes, and moving both because one of them moved would strand the other.
+	NetworkID uuid.UUID `json:"network_id,omitzero"`
+}
+
+// SetControlURLResponse says what moved.
+type SetControlURLResponse struct {
+	Memberships []ControlURLChange `json:"memberships"`
+}
+
+// ControlURLChange is one membership's answer.
+type ControlURLChange struct {
+	MembershipID uuid.UUID `json:"membership_id"`
+	NetworkID    uuid.UUID `json:"network_id"`
+	From         string    `json:"from"`
+	To           string    `json:"to"`
+
+	// Changed is false when the membership was already there, which is success rather than
+	// an error: it is what the caller asked for.
+	Changed bool `json:"changed"`
 }
 
 // Error is how the daemon reports a refusal.
