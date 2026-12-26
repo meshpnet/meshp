@@ -295,10 +295,17 @@ func (s *Server) run(ctx context.Context, conn *websocket.Conn, sess *Session) {
 			SnapshotFollows:     true,
 		}},
 	}
-	if !sess.enqueue(hello) {
+	// Written here, before anything else can write, rather than queued (#252). Queued, it sat
+	// in sess.send beside the nudge for the snapshot, and the loop below selects over both: Go
+	// picks between ready cases at random, so the snapshot went first about half the time. This
+	// goroutine is the only one that writes messages, and nothing else is running yet that
+	// could — the read loop and the prober start below — so this is first by construction
+	// rather than by luck. A failed write is a session that never started.
+	if err := writeServerMessage(ctx, conn, hello); err != nil {
+		s.log.Debug("could not send the server hello", "session", sess.ID, "error", err)
 		return
 	}
-	sess.Notify() // the snapshot itself
+	sess.Notify() // the snapshot itself, which the loop sends
 
 	readErr := make(chan error, 1)
 	go func() { readErr <- s.readLoop(ctx, conn, sess) }()
