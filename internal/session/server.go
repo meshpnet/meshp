@@ -59,6 +59,11 @@ type Config struct {
 	// Relays is what this deployment offers, sent to agents as part of desired state.
 	Relays *meshpv1.RelayConfig
 
+	// AnnounceControlURL is an address this control plane tells every agent it can now be
+	// reached at, or empty to announce nothing (ADR-0034). Already validated: a typo here
+	// should fail where it was written, not on every device that receives it.
+	AnnounceControlURL string
+
 	// RelayIssuer mints relay credentials when asked. Nil where a deployment has not
 	// configured relaying: enrolment and state still work, and an agent asking for a token
 	// is told relaying is unavailable rather than met with silence (ADR-0017).
@@ -110,10 +115,14 @@ func NewServer(st *store.Store, hub *Hub, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	builder := NewStateBuilder(st).
+		WithRelays(cfg.Relays).
+		WithLogger(cfg.Log).
+		WithControlPlane(cfg.AnnounceControlURL)
 	return &Server{
 		store:            st,
 		hub:              hub,
-		builder:          NewStateBuilder(st).WithRelays(cfg.Relays).WithLogger(cfg.Log),
+		builder:          builder,
 		challenger:       challenger,
 		relay:            cfg.RelayIssuer,
 		clk:              cfg.Clock,

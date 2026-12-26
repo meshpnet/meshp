@@ -148,7 +148,10 @@ sudo ./bin/meshp status
 
 The control plane's address is given to `join`, not to the daemon: a device can hold
 memberships in several networks at once (ADR-0004), so which control plane to talk to is a
-property of a membership rather than of the machine.
+property of a membership rather than of the machine. It is kept: when this control plane
+moves — TLS in front of it is the usual reason — the device follows with
+`meshp set-control-url` rather than by joining again
+([moving the control plane](self-hosting.md#moving-the-control-plane)).
 
 Both commands need `sudo`. `meshp` is a thin client: everything that touches a key or the
 network stack is a request to `meshpd` over a local unix socket, and that socket is

@@ -55,6 +55,11 @@ var commands = []command{
 	{name: "login", help: "Authenticate against a control plane", run: cmdLogin},
 	{name: "logout", help: "Forget the credential here, and offer to revoke it", run: cmdLogout},
 	{name: "join", args: "<token>", help: "Enrol this device into a network", run: cmdJoin},
+	{
+		name: "set-control-url", args: "<url>",
+		help: "Point this device at its control plane's new address",
+		run:  cmdSetControlURL,
+	},
 	{name: "up", help: "Bring the tunnel up", run: cmdUp},
 	{name: "down", help: "Take the tunnel down", run: cmdDown},
 	{name: "status", help: "Show connection, peers and active routes", run: cmdStatus},
@@ -279,6 +284,16 @@ func cmdStatus(ctx context.Context, args []string) error {
 		fmt.Println()
 		fmt.Printf("  network   %s\n", m.NetworkID)
 		fmt.Printf("    control     %s\n", m.ControlURL)
+		if m.ControlURLAnnounced != "" {
+			// The control plane has said it lives somewhere else and this device is not there
+			// yet. Shown with the reason, because "never told" and "told, and cannot reach it"
+			// look identical from the control plane's side and have different fixes.
+			if m.ControlURLRefusal != "" {
+				fmt.Printf("      announced %s, not moved: %s\n", m.ControlURLAnnounced, m.ControlURLRefusal)
+			} else {
+				fmt.Printf("      announced %s, checking it\n", m.ControlURLAnnounced)
+			}
+		}
 
 		// Two different things, reported separately on purpose. A control-channel session
 		// says configuration is arriving; it says nothing about whether traffic can flow.

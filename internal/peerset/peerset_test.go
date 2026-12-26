@@ -741,3 +741,73 @@ func TestAdvertisedRoutesCountForEqualityAndAreCloned(t *testing.T) {
 		t.Error("editing the clone changed the original")
 	}
 }
+
+// An announced control-plane address travels in desired state like a relay endpoint, and
+// unlike one it is on every state for as long as it stands (ADR-0034). So a state of either
+// kind without it clears it — an operator who stops announcing a move must not leave agents
+// trying to make it.
+func TestAnAnnouncedControlPlaneIsFoldedAndCleared(t *testing.T) {
+	s := New()
+	if s.ControlPlane() != nil {
+		t.Fatal("a fresh set already announces somewhere to move to")
+	}
+
+	first := snapshot(1)
+	first.ControlPlane = &meshpv1.ControlPlane{Url: "https://control.example.com"}
+	s.Apply(first)
+	if got := s.ControlPlane().GetUrl(); got != "https://control.example.com" {
+		t.Fatalf("the announcement was not kept: %q", got)
+	}
+
+	moved := delta(1, 2, []*meshpv1.Peer{peer("a", "100.90.0.1")}, nil)
+	moved.ControlPlane = &meshpv1.ControlPlane{Url: "https://elsewhere.example.com"}
+	s.Apply(moved)
+	if got := s.ControlPlane().GetUrl(); got != "https://elsewhere.example.com" {
+		t.Errorf("a newer announcement was not taken: %q", got)
+	}
+
+	// The empty delta a current device is sent when it reconnects, which is how a control
+	// plane restarted without the setting says so.
+	s.Apply(delta(2, 2, nil, nil))
+	if s.ControlPlane() != nil {
+		t.Errorf("a delta without an announcement left %q behind", s.ControlPlane().GetUrl())
+	}
+
+	s.Apply(moved)
+	s.Apply(snapshot(4))
+	if s.ControlPlane() != nil {
+		t.Errorf("a snapshot without an announcement left %q behind", s.ControlPlane().GetUrl())
+	}
+}
+
+func TestAnAnnouncedControlPlaneCountsForEqualityAndIsCloned(t *testing.T) {
+	build := func(url string) *Set {
+		s := New()
+		d := snapshot(1)
+		if url != "" {
+			d.ControlPlane = &meshpv1.ControlPlane{Url: url}
+		}
+		s.Apply(d)
+		return s
+	}
+
+	if !build("https://a.example").Equal(build("https://a.example")) {
+		t.Error("identical sets compared unequal")
+	}
+	if build("https://a.example").Equal(build("https://b.example")) {
+		t.Error("sets announcing different addresses compared equal")
+	}
+	if build("https://a.example").Equal(build("")) {
+		t.Error("a set announcing a move compared equal to one announcing nothing")
+	}
+
+	original := build("https://a.example")
+	clone := original.Clone()
+	if clone.ControlPlane().GetUrl() != "https://a.example" {
+		t.Fatal("the clone lost the announcement")
+	}
+	clone.controlPlane.Url = "https://tampered.example"
+	if original.ControlPlane().GetUrl() != "https://a.example" {
+		t.Error("editing the clone changed the original")
+	}
+}

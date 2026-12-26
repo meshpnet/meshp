@@ -3,6 +3,7 @@ package agentapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"os"
@@ -15,6 +16,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/meshpnet/meshp/internal/controlurl"
 )
 
 // fakeHandler stands in for the daemon.
@@ -25,6 +28,9 @@ type fakeHandler struct {
 	joinErr  error
 	joined   []JoinRequest
 	running  []bool
+	moves    []SetControlURLRequest
+	moveResp SetControlURLResponse
+	moveErr  error
 }
 
 func (h *fakeHandler) Status(context.Context) (Status, error) {
@@ -46,6 +52,13 @@ func (h *fakeHandler) Join(_ context.Context, req JoinRequest) (JoinResponse, er
 	defer h.mu.Unlock()
 	h.joined = append(h.joined, req)
 	return h.joinResp, h.joinErr
+}
+
+func (h *fakeHandler) SetControlURL(_ context.Context, req SetControlURLRequest) (SetControlURLResponse, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.moves = append(h.moves, req)
+	return h.moveResp, h.moveErr
 }
 
 func (h *fakeHandler) joinCount() int {
@@ -387,5 +400,65 @@ func TestUpAndDownReachTheDaemonAndReportBack(t *testing.T) {
 	defer h.mu.Unlock()
 	if len(h.running) != 2 || h.running[0] || !h.running[1] {
 		t.Errorf("the daemon was asked for %v, want [false true]", h.running)
+	}
+}
+
+// `meshp set-control-url` reaches the daemon with the network it named, and the answer comes
+// back saying what moved.
+func TestSetControlURLRoundTrip(t *testing.T) {
+	networkID := uuid.New()
+	h := &fakeHandler{moveResp: SetControlURLResponse{Memberships: []ControlURLChange{{
+		NetworkID: networkID, From: "http://127.0.0.1:8080", To: "https://control.example.com", Changed: true,
+	}}}}
+	_, path := serve(t, h, ServerConfig{})
+
+	res, err := NewClient(path, 5*time.Second).SetControlURL(context.Background(), SetControlURLRequest{
+		ControlURL: "https://control.example.com", NetworkID: networkID,
+	})
+	if err != nil {
+		t.Fatalf("SetControlURL: %v", err)
+	}
+	if len(res.Memberships) != 1 || !res.Memberships[0].Changed || res.Memberships[0].To != "https://control.example.com" {
+		t.Errorf("response = %+v", res)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.moves) != 1 || h.moves[0].NetworkID != networkID {
+		t.Errorf("the daemon was asked %+v, want one move naming network %s", h.moves, networkID)
+	}
+}
+
+// Why a device kept its old address has to survive both hops, and a mistyped address is the
+// caller's mistake rather than a gateway's.
+func TestSetControlURLRefusalsReachTheCaller(t *testing.T) {
+	h := &fakeHandler{moveErr: errors.New("the control plane there would not open a session for this device")}
+	_, path := serve(t, h, ServerConfig{})
+	client := NewClient(path, 5*time.Second)
+
+	_, err := client.SetControlURL(context.Background(), SetControlURLRequest{ControlURL: "https://elsewhere.example"})
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || !strings.Contains(apiErr.Message, "would not open a session") {
+		t.Fatalf("the reason did not survive: %v", err)
+	}
+	if apiErr.Code != "not_moved" {
+		t.Errorf("code = %q, want not_moved", apiErr.Code)
+	}
+
+	h.mu.Lock()
+	h.moveErr = fmt.Errorf("checking it: %w", controlurl.ErrInvalid)
+	h.mu.Unlock()
+	_, err = client.SetControlURL(context.Background(), SetControlURLRequest{ControlURL: "ftp://x"})
+	if !errors.As(err, &apiErr) || apiErr.Code != "bad_request" {
+		t.Errorf("an unusable address came back as %v, want bad_request", err)
+	}
+
+	_, err = client.SetControlURL(context.Background(), SetControlURLRequest{})
+	if !errors.As(err, &apiErr) || apiErr.Code != "bad_request" {
+		t.Errorf("an empty address came back as %v, want bad_request", err)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.moves) != 2 {
+		t.Errorf("the handler saw %d requests, want 2: an empty address must not reach it", len(h.moves))
 	}
 }

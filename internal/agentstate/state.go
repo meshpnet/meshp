@@ -9,10 +9,10 @@
 // is why the assigned addresses and interface name are stored alongside the keys
 // rather than fetched at start-up.
 //
-// Today `meshp join` writes this directly. Once meshpd owns a local socket, joining
-// becomes a request to the daemon and this file stops being written by an
-// unprivileged command — the keys belong to the privileged process, not to whoever
-// happens to run the CLI.
+// Only meshpd writes it, and it is not an interface. The one field people edited by hand —
+// the control URL, when a control plane moved — is changed by `meshp set-control-url` or
+// by the control plane announcing a new address, and both check the new address with an
+// authenticated session before it is written here (ADR-0034). An edit skips that check.
 package agentstate
 
 import (
