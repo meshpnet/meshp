@@ -36,6 +36,7 @@ import (
 	"github.com/meshpnet/meshp/internal/controlurl"
 	"github.com/meshpnet/meshp/internal/enroll"
 	"github.com/meshpnet/meshp/internal/httpx"
+	"github.com/meshpnet/meshp/internal/relayhealth"
 	"github.com/meshpnet/meshp/internal/relaytoken"
 	"github.com/meshpnet/meshp/internal/session"
 	"github.com/meshpnet/meshp/internal/store"
@@ -414,6 +415,7 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 
 		go pruneDeltaLog(ctx, log, st, cfg.deltaRetention)
 		go sweepExpired(ctx, log, st)
+		go checkRelays(ctx, log, st, cfg.relaySigningKey)
 	}()
 
 	defer func() {
@@ -699,6 +701,35 @@ func pruneDeltaLog(ctx context.Context, log *slog.Logger, st *store.Store, reten
 // Hourly, and failures are not fatal. Both tables grow until the next sweep succeeds, which
 // is a size problem rather than a correctness one: an expired session is already refused by
 // the query that reads it, and a stale run of failures already produces no delay.
+// checkRelays asks every relay how it is, for as long as ctx lasts (#128, ADR-0036).
+//
+// What makes the relays listing able to say whether each relay is up and whether a drained
+// one has emptied: without it last_seen_at has no writer and "drained" is never anything but
+// null. Every replica runs one, uncoordinated, because the record each relay gets only ever
+// moves forward — see relayhealth.Prober.
+//
+// Needs the signing key, because the question is authenticated the way an agent's hello is.
+// A deployment without one offers no relaying, and its relays stay "unknown" rather than
+// being called down by a control plane that never asked.
+func checkRelays(ctx context.Context, log *slog.Logger, st *store.Store, signer ed25519.PrivateKey) {
+	if len(signer) == 0 {
+		log.Info("relay health is not checked: no signing key, so there is no credential to ask with")
+		return
+	}
+	prober, err := relayhealth.NewProber(relayhealth.Config{
+		Store:  st,
+		Signer: signer,
+		Clock:  clock.System{},
+		Log:    log,
+	})
+	if err != nil {
+		log.Error("could not start checking relay health", "error", err,
+			"consequence", "every relay will read as unknown")
+		return
+	}
+	prober.Run(ctx)
+}
+
 func sweepExpired(ctx context.Context, log *slog.Logger, st *store.Store) {
 	const sweepInterval = time.Hour
 	ticker := time.NewTicker(sweepInterval)

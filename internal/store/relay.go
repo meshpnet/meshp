@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"time"
 
@@ -25,9 +26,9 @@ const (
 	// running and the agents holding it have not been asked to move. What that buys an
 	// operator is a relay that empties rather than one that drops everybody at once.
 	//
-	// Worth being honest about the limit: nothing yet reports how many sessions are still
-	// on it (relays do not check in — see #128), so the operator judges when it is empty.
-	// Draining is the mechanism; knowing it finished is not built.
+	// Knowing that it has emptied comes from the relay itself: the control plane asks each
+	// relay how many sessions it holds (ADR-0036), and the relays listing says a draining
+	// relay is drained only once a current answer says none.
 	RelayDraining = "draining"
 
 	// RelayDisabled is a relay agents are not told about and which is not expected back.
@@ -54,10 +55,31 @@ type Relay struct {
 	State     string
 	CreatedAt time.Time
 
-	// LastSeenAt is when the relay last checked in, and is always nil: relays do not check
-	// in yet. Carried so a caller can render "unknown" rather than inventing a health it
-	// has no basis for.
+	// LastSeenAt is when a control-plane replica last asked this relay how it was and was
+	// answered (ADR-0036). Nil for a relay that has never answered — one older than the
+	// question, or one no replica has been able to reach — which a caller must render as
+	// unknown rather than as down: the control plane cannot tell those apart.
 	LastSeenAt *time.Time
+
+	// Sessions is how many sessions the relay said it held, at LastSeenAt and only then.
+	// Nil whenever LastSeenAt is. A count is meaningful only beside its time: whether it is
+	// still current is the reader's question, answered against its own clock.
+	Sessions *int
+}
+
+// relayFromRow is the one place a row becomes a Relay, so the fields a query returns cannot
+// be copied into some callers and forgotten in others.
+func relayFromRow(id uuid.UUID, slug string, endpoints []string, state string,
+	createdAt time.Time, lastSeenAt *time.Time, sessions *int32) Relay {
+	out := Relay{
+		ID: id, Slug: slug, Endpoints: endpoints, State: state,
+		CreatedAt: createdAt, LastSeenAt: lastSeenAt,
+	}
+	if sessions != nil && lastSeenAt != nil {
+		n := int(*sessions)
+		out.Sessions = &n
+	}
+	return out
 }
 
 // SyncRelaysFromConfig makes the table match MESHP_RELAYS.
@@ -98,10 +120,8 @@ func (s *Store) ActiveRelays(ctx context.Context) ([]Relay, error) {
 	}
 	out := make([]Relay, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, Relay{
-			ID: row.ID, Slug: row.Slug, Endpoints: row.Endpoints,
-			State: row.State, CreatedAt: row.CreatedAt, LastSeenAt: row.LastSeenAt,
-		})
+		out = append(out, relayFromRow(row.ID, row.Slug, row.Endpoints, row.State,
+			row.CreatedAt, row.LastSeenAt, row.Sessions))
 	}
 	return out, nil
 }
@@ -115,10 +135,8 @@ func (s *Store) ListRelays(ctx context.Context) ([]Relay, error) {
 	}
 	out := make([]Relay, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, Relay{
-			ID: row.ID, Slug: row.Slug, Endpoints: row.Endpoints,
-			State: row.State, CreatedAt: row.CreatedAt, LastSeenAt: row.LastSeenAt,
-		})
+		out = append(out, relayFromRow(row.ID, row.Slug, row.Endpoints, row.State,
+			row.CreatedAt, row.LastSeenAt, row.Sessions))
 	}
 	return out, nil
 }
@@ -171,11 +189,34 @@ func (s *Store) SetRelayState(ctx context.Context, req SetRelayStateRequest) (Re
 			return err
 		}
 
-		out = Relay{
-			ID: row.ID, Slug: row.Slug, Endpoints: row.Endpoints,
-			State: row.State, CreatedAt: row.CreatedAt, LastSeenAt: row.LastSeenAt,
-		}
+		out = relayFromRow(row.ID, row.Slug, row.Endpoints, row.State,
+			row.CreatedAt, row.LastSeenAt, row.Sessions)
 		return nil
 	})
 	return out, err
+}
+
+// RecordRelaySeen notes that a relay answered a status request at seenAt, holding this many
+// sessions (ADR-0036).
+//
+// The time is the caller's observation rather than the database's now(), because it is when
+// the answer arrived that the count was true, not when this write happened to land. Only a
+// newer observation replaces an older one, so replicas asking the same relay cannot put a
+// stale count back over a current one; whether this one won is reported, and losing is
+// normal. The exception is a record too far in the future to be an answer that merely
+// arrived first, which any replica may replace.
+func (s *Store) RecordRelaySeen(ctx context.Context, slug string, seenAt time.Time, sessions int) (bool, error) {
+	if sessions < 0 {
+		return false, fmt.Errorf("store: relay %q reported %d sessions", slug, sessions)
+	}
+	if sessions > math.MaxInt32 {
+		sessions = math.MaxInt32
+	}
+	n, err := s.Queries().RecordRelaySeen(ctx, dbgen.RecordRelaySeenParams{
+		Slug: slug, SeenAt: seenAt, Sessions: int32(sessions),
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: recording that relay %q answered: %w", slug, err)
+	}
+	return n > 0, nil
 }

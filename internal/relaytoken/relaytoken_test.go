@@ -255,3 +255,13 @@ func FuzzVerify(f *testing.F) {
 		}
 	})
 }
+
+// The deployment's own credential names the network a relay reserves for it. The two are
+// written in two packages — the token's bytes here, the string a relay compares in
+// relayproto — and a relay that saw one where it expected the other would answer devices'
+// status requests or refuse the control plane's.
+func TestTheDeploymentNetworkIsTheOneRelaysReserve(t *testing.T) {
+	if got := (Grant{NetworkID: Deployment}).Network(); got != relayproto.DeploymentNetwork {
+		t.Errorf("a deployment token names %q, relays reserve %q", got, relayproto.DeploymentNetwork)
+	}
+}

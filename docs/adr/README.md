@@ -43,6 +43,7 @@ deliberate act with a written reason rather than a drift nobody noticed.
 | [0032](0032-parity-is-with-the-api.md) | The UI and the CLI are clients of the API, and parity is measured against it |
 | [0033](0033-where-policy-is-enforced-and-who-may-hold-it.md) | Policy is enforced by nftables, WFP and a pf anchor, and a device with none of them is refused rather than placed |
 | [0034](0034-a-device-moves-only-to-an-address-it-has-held-a-session-at.md) | A device moves only to a control-plane address it has held a session at |
+| [0036](0036-the-control-plane-asks-relays-how-they-are.md) | The control plane asks relays how they are; relays do not check in |
 | [0037](0037-connected-is-a-lease.md) | Whether a device is connected is a lease its replica renews |
 
 ## Format

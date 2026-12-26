@@ -67,6 +67,14 @@ var (
 	ErrExpired = errors.New("relaytoken: expired")
 )
 
+// Deployment is the network id of a token that speaks for the deployment rather than for a
+// device: the zero value, which renders as relayproto.DeploymentNetwork.
+//
+// The control plane signs one to ask a relay how it is (ADR-0036). Same layout, same
+// signature, same expiry, so a relay verifies it with the code it already trusts — what
+// differs is what the relay will do for it, and that is decided in the relay.
+var Deployment [networkIDLen]byte
+
 // Grant is what a valid token permits.
 type Grant struct {
 	Key       relayproto.Key
