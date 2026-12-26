@@ -82,6 +82,28 @@ func (r *Reconciler) applyEgress(ctx context.Context, iface string, own []netip.
 		return []string{"egress"}
 	}
 
+	// The kernel's name for the tunnel, asked once and handed to both halves of the claim,
+	// because both hand the interface to the kernel: the lock names it in a firewall rule and
+	// the router points routes at it.
+	//
+	// iface is meshp's name. On Linux and Windows the kernel's is the same; on macOS it is
+	// not — meshp0 is a label for a utunN (ADR-0015). Two of #200's three bugs were the label
+	// reaching something that talks to the kernel: LocalNetworks, and the router's halves and
+	// `route -interface`. #248 was the lock: pf loads `pass out quick on meshp0` without
+	// complaint, nothing is called meshp0, so every packet the claim routed into the utun met
+	// the lock's catch-all, and a laptop failing closed carried nothing at all.
+	//
+	// Here rather than in each consumer, because each consumer translating for itself is how
+	// one mistake arrived four times. Not for every consumer of the name, though: the macOS
+	// resolver keys its dynamic-store entry by meshp's name on purpose, and a utun number
+	// that changes across restarts would orphan it.
+	device, err := r.link.KernelName(iface)
+	if err != nil {
+		r.log.Error("not claiming a default route: cannot tell which interface is the tunnel",
+			"interface", iface, "error", logx.SafeError(err))
+		return []string{"egress"}
+	}
+
 	// Two sources, because neither knows enough alone. The control plane sends the
 	// exclusions only it can work out — the exit's own endpoint, prefixes an administrator
 	// named — and the device adds the ones only it can see: the network it is attached to,
@@ -101,13 +123,13 @@ func (r *Reconciler) applyEgress(ctx context.Context, iface string, own []netip.
 	}
 
 	if failClosed {
-		if err := r.lock.ApplyLock(ctx, iface, carve.Endpoints, carve.Prefixes, preventDNSLeaks); err != nil {
+		if err := r.lock.ApplyLock(ctx, device, carve.Endpoints, carve.Prefixes, preventDNSLeaks); err != nil {
 			r.log.Error("cannot refuse egress outside the tunnel; not claiming a default route",
 				"error", logx.SafeError(err))
 			return []string{"egress"}
 		}
 	}
-	if err := r.egress.Claim(iface, carve.Endpoints, carve.Prefixes); err != nil {
+	if err := r.egress.Claim(device, carve.Endpoints, carve.Prefixes); err != nil {
 		// The lock is on and the route is not, which is the safe half of a half-done claim:
 		// the device sends nothing rather than sending it the wrong way. Taking the lock off
 		// again would restore the leak it was installed to prevent, so it stays, the group is
@@ -119,7 +141,7 @@ func (r *Reconciler) applyEgress(ctx context.Context, iface string, own []netip.
 
 	if !r.claimed {
 		r.log.Info("this device now sends everything through the tunnel",
-			"interface", iface, "fail_closed", failClosed, "dns_leaks_prevented", preventDNSLeaks,
+			"interface", iface, "device", device, "fail_closed", failClosed, "dns_leaks_prevented", preventDNSLeaks,
 			"kept_direct", len(carve.Prefixes), "endpoints_kept", len(carve.Endpoints))
 		if !failClosed {
 			// Said plainly, because it is the difference between the product this claims to

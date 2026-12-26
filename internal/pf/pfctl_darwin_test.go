@@ -134,6 +134,33 @@ func TestALockRefusesWhatItDoesNotName(t *testing.T) {
 	}
 }
 
+// A lock naming an interface this machine does not have is refused, not loaded.
+//
+// pf would take it: a rule on a name nothing has matches nothing. For the rule that passes the
+// tunnel's traffic, that is a lock refusing everything it exists to let through, and #248 is
+// it happening — the reconciler handed this meshp's label, meshp0, which on macOS is a name in
+// a file rather than an interface, and a laptop failing closed carried nothing.
+//
+// Asserted on the reason as well as on there being an error, because without privilege pf
+// refuses for another reason first (the anchor point cannot be read), and a test that took
+// any error would pass in the unprivileged run with the check removed. Everything except
+// TEST-NET-1 is carved out all the same, so if the check ever goes, the root run cannot take
+// the runner off the network finding out.
+func TestALockOnAnInterfaceThisMachineDoesNotHaveIsRefused(t *testing.T) {
+	ctx := t.Context()
+	lock := &Lock{}
+	t.Cleanup(func() { _ = lock.ApplyLock(context.WithoutCancel(ctx), "", nil, nil, false) })
+
+	err := lock.ApplyLock(ctx, "meshp0", nil, everythingExcept(blocked), false)
+	if err == nil {
+		t.Fatal("a lock passing traffic on meshp0, which no interface is called, was installed; " +
+			"it refuses everything the tunnel carries (#248)")
+	}
+	if !strings.Contains(err.Error(), "is not an interface this machine has") {
+		t.Errorf("refused for some other reason, so nothing here shows the name was checked: %v", err)
+	}
+}
+
 // The lock outlives the process, and is found again and taken off.
 //
 // ADR-0011 requires the first half: rules that vanished with the daemon would fail open

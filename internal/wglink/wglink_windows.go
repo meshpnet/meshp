@@ -584,6 +584,12 @@ func withRestorePrivilege() (func(), error) {
 	}, nil
 }
 
+// KernelName is the name given. WinTun is asked for an adapter with meshp's name and Windows
+// uses it as the adapter's alias, which is what net.InterfaceByName — and through it the
+// router's and the lock's LUID lookups — resolve. Both of those fail loudly on a name that
+// matches no adapter, where pf on macOS matched nothing silently (#248).
+func (l *windowsLink) KernelName(name string) (string, error) { return name, nil }
+
 // TunnelAddresses reports the addresses on every WireGuard adapter this agent has.
 //
 // Read from the adapters this process created, rather than from wgctrl as the other two

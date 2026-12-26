@@ -212,6 +212,9 @@ type EgressLock interface {
 	// ApplyLock makes the host refuse egress that does not go through the tunnel. An empty
 	// interface name removes it, which is the only way it comes off: these rules are system
 	// state and outlive the process on purpose (ADR-0011).
+	//
+	// iface is the kernel's name for the tunnel (wglink.Link.KernelName), not meshp's — they
+	// differ on macOS, and a lock passing traffic on meshp's name passes nothing (#248).
 	ApplyLock(ctx context.Context, iface string, endpoints []netip.AddrPort, excluded []netip.Prefix, preventDNSLeaks bool) error
 }
 
@@ -253,6 +256,10 @@ type Filter interface {
 type Egress interface {
 	// Claim sends everything except the tunnel's own packets through the tunnel.
 	//
+	// iface is the kernel's name for the tunnel (wglink.Link.KernelName), as it is for the
+	// lock. macOS's router also resolves a label itself, which is older than this contract and
+	// costs nothing when it is handed the real name.
+	//
 	// The carve-out is passed rather than left to the implementation, which it was until
 	// macOS needed it. Linux recognises the tunnel's own packets by a firewall mark and so
 	// needs nothing here; macOS has no equivalent, and keeps the tunnel reachable by
@@ -263,6 +270,30 @@ type Egress interface {
 	// endpoints are the control plane and the relays; excluded is everything else that must
 	// stay off the tunnel. Losing either is how a device routes its own outer packets into
 	// its own tunnel and disappears.
+	//
+	// All or nothing: a route that will not go in fails the whole claim, and whatever had
+	// gone in is taken off again. #200 asked whether that is right, because it is what turned
+	// a route that never did anything — 255.255.255.255/32, which route(8) refuses — into a
+	// laptop with no internet: the claim aborted and the lock stayed on with nothing carrying
+	// traffic. It is kept, and deliberately.
+	//
+	// Only the excluded prefixes were ever in question. An endpoint left inside the tunnel is
+	// a tunnel carrying its own packets and a control plane nobody can reach, and halves that
+	// will not go in are no claim at all; both have to fail it whatever else is decided.
+	//
+	// For the rest, a prefix the kernel will never route is knowable before the kernel is
+	// asked, so it is decided where the list is built — on macOS in directRoutes, which a test
+	// reads. A prefix that reaches the kernel and fails cannot be told apart from a failure
+	// that matters. #200's first failure looked exactly like its second and was not cosmetic:
+	// route(8) had accepted a route sending the device's own mesh address to the LAN gateway
+	// before the router's check found the address still routed somewhere else. A claim that
+	// skipped what it could not install would have reported success over that table.
+	//
+	// The cost is stated rather than hidden. With fail-closed enforced, a claim that cannot be
+	// made leaves the device refusing egress until it can be — ADR-0011 working, loudly, on
+	// every pass; without it, the group is reported unhonoured and traffic goes the way it
+	// would without meshp. Keeping that rare is CI's job, and macOS's claim is made there the
+	// way the agent makes it (TestAFullTunnelIsClaimedTheWayTheAgentClaimsIt).
 	Claim(iface string, endpoints []netip.AddrPort, excluded []netip.Prefix) error
 
 	// Release gives the routing back.

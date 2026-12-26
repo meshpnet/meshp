@@ -9,6 +9,17 @@ laptop: it closes, it moves between wifi and a phone hotspot, it joins a corpora
 claims the default route. Hosted runners do none of those things, which is why this is a
 document somebody follows rather than a job that runs (#160).
 
+The claim is proved the way the agent makes it, which until #200 it was not. The three bugs
+that stopped every macOS device from claiming a full tunnel lived where the agent hands the
+egress router its own name for the interface, `meshp0`, which on this platform names nothing —
+and all three were found on a laptop, because CI only ever claimed with what the router's own
+test assembled. `TestAFullTunnelIsClaimedTheWayTheAgentClaimsIt` in `internal/tunnel` now
+converges a real utun through the reconciler, under that name and failing closed, and checks
+that the routing table points into the tunnel, that a packet reaches the utun, and that the lock
+refuses one sent around it. The lock had been handed the same wrong name (#248). What the test
+cannot do is carry a packet through an advertiser, because a hosted runner has none — check 0
+below is the only thing that does.
+
 **Run this before tagging a release, and before merging anything that touches
 `internal/wglink`, `internal/pf` or `internal/resolved` on macOS.** Record the results in the
 table at the bottom. An empty row is not a pass.
@@ -49,6 +60,26 @@ meshpd was started. Run it in a terminal for these checks rather than under laun
 log is in front of you.
 
 ## The checks
+
+### 0. A full tunnel carries traffic, failing closed
+
+The half of #200 that CI cannot reach. The claim test asserts that internet-bound
+destinations route into the utun, that the relay and the control plane route around it, and
+that the lock lets the first out and refuses what tries to leave by the LAN — but nothing on a
+hosted runner can say whether a packet sent into the tunnel arrives anywhere. Every egress
+check after this one assumes it does.
+
+1. With the route group assigned and `fail_closed` **enforced**, confirm the claim:
+   `route -n get 1.1.1.1` names a `utun` interface, and `route -n get <relay address>` names
+   the LAN gateway.
+2. `curl -s https://api.ipify.org` and note the address it prints.
+
+**Pass:** the address is the advertiser's, not the one this network gives you.
+
+**Run it failing closed, not with `fail_closed` disabled.** It is the default, and it is the
+half that had never been run: until #248 the lock was told to let traffic out on `meshp0`,
+which is not an interface on macOS, so it refused everything the tunnel carried. A full tunnel
+that carries traffic with fail-closed off and nothing with it on is that bug come back.
 
 ### 1. Sleep and wake
 
@@ -186,9 +217,9 @@ to catch a ping can keep the pre-sleep session for another 45 seconds.
 One row per build actually exercised. A release without a row for its build has not had this
 run.
 
-| Date | Build | macOS | 1 Sleep | 2 Networks | 3 kill -9 | 4 Other VPN | 5 connected_since | Notes |
-|---|---|---|---|---|---|---|---|---|
-| 2026-08-31 | v0.1.0-57-geb4d461 | 26.0 (25A354), MacBookPro17,1 | pass | not run | not run | not run | **fail** | First run of this document. 2–4 need an egress route group that this deployment does not have. See below. |
+| Date | Build | macOS | 0 Carries | 1 Sleep | 2 Networks | 3 kill -9 | 4 Other VPN | 5 connected_since | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026-08-31 | v0.1.0-57-geb4d461 | 26.0 (25A354), MacBookPro17,1 | not run | pass | not run | not run | not run | **fail** | First run of this document. 2–4 need an egress route group that this deployment does not have. See below. Check 0 was added later (#200). |
 
 ### 2026-08-31, v0.1.0-57-geb4d461
 
