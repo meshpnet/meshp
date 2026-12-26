@@ -923,10 +923,14 @@ jobs:
     steps:
       - name: report
         run: |
-          echo "results: ${{ join(needs.*.result, ', ') }}"
+          results="${{ join(needs.*.result, ',') }}"
+          echo "results: ${results}"
           # Skipped is acceptable: the pull-request-only jobs do not run on pushes
-          # to main. Failure and cancellation are not.
-          if echo "${{ join(needs.*.result, ',') }}" | grep -qE 'failure|cancelled'; then
+          # to main. Nothing else is, and that is written as what passes rather than what
+          # fails. It used to look for "failure" and "cancelled", and a job GitHub never found
+          # a machine for is neither: it is "abandoned", so this reported success for a commit
+          # the macOS job had not run a single step of.
+          if echo "${results}" | tr ',' '\n' | grep -qvxE 'success|skipped'; then
             echo "at least one required job did not pass"
             exit 1
           fi
