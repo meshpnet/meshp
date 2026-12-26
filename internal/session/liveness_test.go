@@ -185,18 +185,15 @@ func (f *fixture) openRawSession(d device) *websocket.Conn {
 		f.t.Fatalf("sending hello: %v", err)
 	}
 
-	// Until the hello, which is not always first: run enqueues it and nudges for the snapshot
-	// in the same breath, and its select takes whichever of the two it likes.
+	// The hello, and nothing before it (#252).
 	readCtx, cancelRead := context.WithTimeout(f.ctx, 10*time.Second)
 	defer cancelRead()
-	for {
-		msg, err := readClientSide(readCtx, conn)
-		if err != nil {
-			f.t.Fatalf("waiting for the server's hello: %v", err)
-		}
-		if msg.GetHello() != nil {
-			break
-		}
+	msg, err := readClientSide(readCtx, conn)
+	if err != nil {
+		f.t.Fatalf("waiting for the server's hello: %v", err)
+	}
+	if msg.GetHello() == nil {
+		f.t.Fatalf("the first message was %T, want the server's hello", msg.GetPayload())
 	}
 	waitFor(f.t, "the session to be recorded", func() bool { return f.reportsConnected(d) })
 	return conn
