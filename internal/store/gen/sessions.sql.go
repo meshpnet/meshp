@@ -219,7 +219,8 @@ func (q *Queries) RecordAppliedVersion(ctx context.Context, arg RecordAppliedVer
 const recordSessionConnected = `-- name: RecordSessionConnected :execrows
 UPDATE membership_state
 SET connected_since = $2,
-    control_session_id = $3,
+    connected_until = now() + $3::bigint * interval '1 millisecond',
+    control_session_id = $4,
     last_error = ''
 WHERE membership_id = $1
 `
@@ -227,11 +228,24 @@ WHERE membership_id = $1
 type RecordSessionConnectedParams struct {
 	MembershipID uuid.UUID
 	Now          *time.Time
+	LeaseMs      int64
 	SessionID    *string
 }
 
+// Opens the lease as well as the session (ADR-0037). The hello that got the agent this far is
+// its first answer, so the lease runs from now.
+//
+// The lease is reckoned on the database's clock, not this replica's. Whoever reads it may be
+// another replica, and comparing against the clock that wrote it means no two replicas'
+// clocks ever have to agree. connected_since is the replica's own reading, because it is a
+// time shown to a person rather than one anything is compared against.
 func (q *Queries) RecordSessionConnected(ctx context.Context, arg RecordSessionConnectedParams) (int64, error) {
-	result, err := q.db.Exec(ctx, recordSessionConnected, arg.MembershipID, arg.Now, arg.SessionID)
+	result, err := q.db.Exec(ctx, recordSessionConnected,
+		arg.MembershipID,
+		arg.Now,
+		arg.LeaseMs,
+		arg.SessionID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -241,6 +255,7 @@ func (q *Queries) RecordSessionConnected(ctx context.Context, arg RecordSessionC
 const recordSessionDisconnected = `-- name: RecordSessionDisconnected :execrows
 UPDATE membership_state
 SET connected_since = NULL,
+    connected_until = NULL,
     control_session_id = NULL
 WHERE membership_id = $1 AND control_session_id = $2
 `
@@ -253,8 +268,35 @@ type RecordSessionDisconnectedParams struct {
 // Cleared only if the row still names this session. A device that reconnects before
 // the old session finishes tearing down would otherwise have its live session marked
 // disconnected by the dying one.
+//
+// No longer the only thing that ends a session's presence: a teardown that never runs, or
+// whose write fails, is ended by the lease lapsing instead. This is the prompt path.
 func (q *Queries) RecordSessionDisconnected(ctx context.Context, arg RecordSessionDisconnectedParams) (int64, error) {
 	result, err := q.db.Exec(ctx, recordSessionDisconnected, arg.MembershipID, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const renewSessionLease = `-- name: RenewSessionLease :execrows
+UPDATE membership_state
+SET connected_until = now() + $2::bigint * interval '1 millisecond'
+WHERE membership_id = $1 AND control_session_id = $3
+`
+
+type RenewSessionLeaseParams struct {
+	MembershipID uuid.UUID
+	LeaseMs      int64
+	SessionID    *string
+}
+
+// Extends the lease for a session whose agent has just answered. Only while the row still
+// names this session: a lease outliving the session it was for is the stale row the lease
+// exists to end, and a device that has since reconnected elsewhere is that session's to vouch
+// for, not this one's.
+func (q *Queries) RenewSessionLease(ctx context.Context, arg RenewSessionLeaseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renewSessionLease, arg.MembershipID, arg.LeaseMs, arg.SessionID)
 	if err != nil {
 		return 0, err
 	}

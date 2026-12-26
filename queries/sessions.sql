@@ -65,18 +65,39 @@ WHERE m.network_id = $1
 ORDER BY m.id;
 
 -- name: RecordSessionConnected :execrows
+-- Opens the lease as well as the session (ADR-0037). The hello that got the agent this far is
+-- its first answer, so the lease runs from now.
+--
+-- The lease is reckoned on the database's clock, not this replica's. Whoever reads it may be
+-- another replica, and comparing against the clock that wrote it means no two replicas'
+-- clocks ever have to agree. connected_since is the replica's own reading, because it is a
+-- time shown to a person rather than one anything is compared against.
 UPDATE membership_state
 SET connected_since = sqlc.arg(now),
+    connected_until = now() + sqlc.arg(lease_ms)::bigint * interval '1 millisecond',
     control_session_id = sqlc.arg(session_id),
     last_error = ''
 WHERE membership_id = $1;
+
+-- name: RenewSessionLease :execrows
+-- Extends the lease for a session whose agent has just answered. Only while the row still
+-- names this session: a lease outliving the session it was for is the stale row the lease
+-- exists to end, and a device that has since reconnected elsewhere is that session's to vouch
+-- for, not this one's.
+UPDATE membership_state
+SET connected_until = now() + sqlc.arg(lease_ms)::bigint * interval '1 millisecond'
+WHERE membership_id = $1 AND control_session_id = sqlc.arg(session_id);
 
 -- name: RecordSessionDisconnected :execrows
 -- Cleared only if the row still names this session. A device that reconnects before
 -- the old session finishes tearing down would otherwise have its live session marked
 -- disconnected by the dying one.
+--
+-- No longer the only thing that ends a session's presence: a teardown that never runs, or
+-- whose write fails, is ended by the lease lapsing instead. This is the prompt path.
 UPDATE membership_state
 SET connected_since = NULL,
+    connected_until = NULL,
     control_session_id = NULL
 WHERE membership_id = $1 AND control_session_id = sqlc.arg(session_id);
 
