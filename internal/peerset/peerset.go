@@ -18,7 +18,8 @@
 //
 // Every field this Set carries has to be handled in four places, and missing one is silent:
 //
-//  1. the fold in Apply, where absent means unchanged rather than cleared;
+//  1. the fold in Apply, where absent means unchanged rather than cleared — except for
+//     control_plane, which is not versioned and is sent on every state while it stands;
 //  2. the clear in the snapshot path, since a snapshot is the whole truth and a field left
 //     over from the previous state makes it a lie;
 //  3. Clone, or two Sets share a pointer and Invariant 22 is gone;
@@ -66,6 +67,12 @@ type Set struct {
 	// absent one, and here the difference is a gateway that keeps forwarding after it
 	// stopped being one.
 	advertised *meshpv1.AdvertisedRoutes
+
+	// controlPlane is the address the control plane last announced for itself, or nil when
+	// it has announced none (ADR-0034). Nil is "nothing to say", never "forget the address
+	// you have": an agent's control URL is its own state, and only an authenticated session
+	// somewhere new replaces it.
+	controlPlane *meshpv1.ControlPlane
 }
 
 // New returns an empty set at version zero.
@@ -114,6 +121,13 @@ func (s *Set) RouteGroups() []*meshpv1.RouteGroupAssignment {
 
 // Advertised is what this device must forward, or nil when it has never been told.
 func (s *Set) Advertised() *meshpv1.AdvertisedRoutes { return s.advertised }
+
+// ControlPlane is the address the control plane last announced for itself, or nil.
+//
+// Carried in desired state the way relay endpoints are, and acted on by nothing in this
+// package: what an agent does with it — verify, persist, move — is ADR-0034's business, and a
+// Set only has to remember what it was told.
+func (s *Set) ControlPlane() *meshpv1.ControlPlane { return s.controlPlane }
 
 // Relays is the relay configuration last received, or nil.
 //
@@ -212,6 +226,15 @@ func (s *Set) Apply(delta *meshpv1.StateDelta) {
 	if delta.GetAdvertised() != nil {
 		s.advertised = proto.CloneOf(delta.GetAdvertised())
 	}
+	// The one field where absent does not mean unchanged, in a delta as in a snapshot. It is
+	// not versioned: the server stamps it on every state it sends for as long as an operator
+	// has one configured (ADR-0034), so a state without it is a control plane that has stopped
+	// announcing. Kept instead, a withdrawn address would go on being tried — a current device
+	// in a quiet network is only ever sent empty deltas, and may never see another snapshot.
+	s.controlPlane = nil
+	if delta.GetControlPlane() != nil {
+		s.controlPlane = proto.CloneOf(delta.GetControlPlane())
+	}
 	s.version = delta.GetToVersion()
 }
 
@@ -244,6 +267,9 @@ func (s *Set) Clone() *Set {
 	}
 	if s.advertised != nil {
 		out.advertised = proto.CloneOf(s.advertised)
+	}
+	if s.controlPlane != nil {
+		out.controlPlane = proto.CloneOf(s.controlPlane)
 	}
 	return out
 }
@@ -311,6 +337,9 @@ func (s *Set) Equal(other *Set) bool {
 		return false
 	}
 	if !proto.Equal(s.advertised, other.advertised) {
+		return false
+	}
+	if !proto.Equal(s.controlPlane, other.controlPlane) {
 		return false
 	}
 	if len(s.routeGroups) != len(other.routeGroups) {

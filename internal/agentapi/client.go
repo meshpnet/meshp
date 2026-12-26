@@ -70,6 +70,13 @@ func (c *Client) Join(ctx context.Context, req JoinRequest) (JoinResponse, error
 	return out, err
 }
 
+// SetControlURL asks the daemon to reach its control plane somewhere else.
+func (c *Client) SetControlURL(ctx context.Context, req SetControlURLRequest) (SetControlURLResponse, error) {
+	var out SetControlURLResponse
+	err := c.do(ctx, http.MethodPost, "/v1/control-url", req, &out)
+	return out, err
+}
+
 // SetRunning takes this device off the mesh, or puts it back.
 func (c *Client) SetRunning(ctx context.Context, running bool) (Status, error) {
 	path := "/v1/down"

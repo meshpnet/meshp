@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/meshpnet/meshp/internal/controlurl"
 	"github.com/meshpnet/meshp/internal/logx"
 )
 
@@ -30,6 +31,10 @@ type Handler interface {
 	// answers and a pair would let a caller ask for both. Idempotent: asking for a state
 	// the device is already in is success, since that is what the caller wanted.
 	SetRunning(ctx context.Context, running bool) (Status, error)
+
+	// SetControlURL moves memberships to a control plane's new address, once an
+	// authenticated session there has succeeded (ADR-0034). On any refusal nothing moves.
+	SetControlURL(ctx context.Context, req SetControlURLRequest) (SetControlURLResponse, error)
 }
 
 // ServerConfig configures the local listener.
@@ -95,6 +100,7 @@ func (s *Server) Listen() error {
 	mux.HandleFunc("POST /v1/join", s.handleJoin)
 	mux.HandleFunc("POST /v1/up", s.handleUp)
 	mux.HandleFunc("POST /v1/down", s.handleDown)
+	mux.HandleFunc("POST /v1/control-url", s.handleSetControlURL)
 	s.http = &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -207,17 +213,26 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	s.respond(w, http.StatusOK, status)
 }
 
-func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
-	var req JoinRequest
+// decode reads exactly one JSON object with no fields this version does not know, and answers
+// the request itself when it cannot.
+func (s *Server) decode(w http.ResponseWriter, r *http.Request, into any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
+	if err := dec.Decode(into); err != nil {
 		s.fail(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
+		return false
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		s.fail(w, http.StatusBadRequest, "bad_request", "expected exactly one JSON object")
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
+	var req JoinRequest
+	if !s.decode(w, r, &req) {
 		return
 	}
 	if req.Token == "" {
@@ -237,6 +252,36 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.respond(w, http.StatusCreated, res)
+}
+
+// handleSetControlURL moves this device to its control plane's new address.
+//
+// The answer is the daemon's own when it refuses, and that matters more here than anywhere:
+// "the control plane there would not open a session for this device" and "nothing answered"
+// send somebody to different places, and a device that keeps its old address because of
+// either must say which.
+func (s *Server) handleSetControlURL(w http.ResponseWriter, r *http.Request) {
+	var req SetControlURLRequest
+	if !s.decode(w, r, &req) {
+		return
+	}
+	if req.ControlURL == "" {
+		s.fail(w, http.StatusBadRequest, "bad_request", "a control URL is required")
+		return
+	}
+
+	res, err := s.handler.SetControlURL(r.Context(), req)
+	if err != nil {
+		s.log.Info("control URL not changed",
+			"error", logx.SafeError(err), "control_url", logx.Safe(req.ControlURL))
+		status, code := http.StatusBadGateway, "not_moved"
+		if errors.Is(err, controlurl.ErrInvalid) {
+			status, code = http.StatusBadRequest, "bad_request"
+		}
+		s.fail(w, status, code, err.Error())
+		return
+	}
+	s.respond(w, http.StatusOK, res)
 }
 
 // handleUp and handleDown put this device on or off the mesh.

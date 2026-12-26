@@ -174,6 +174,24 @@ See [self-hosting](self-hosting.md#relays).
 
 ## An agent will not connect to the control plane
 
+- **The control plane moved and this device was not told.** It keeps the address it joined
+  with, and the log says so on every retry (`control channel lost; reconnecting`, naming the
+  old address). Point it at the new one:
+
+  ```bash
+  sudo meshp set-control-url https://control.example.com
+  ```
+
+  It holds an authenticated session there before changing anything, so a mistyped address
+  leaves the device where it was rather than somewhere worse. Do not edit the agent's state
+  file instead: that skips the check, and a wrong edit leaves a device knowing only an address
+  that cannot configure it ([moving the control plane](self-hosting.md#moving-the-control-plane)).
+- **`announced …, not moved: …` under `control` in `meshp status`.** The control plane
+  announced a new address (`MESHP_ANNOUNCE_CONTROL_URL`) and this device could not hold a
+  session there; the reason follows. The device keeps using its current address and retries,
+  so fixing whatever the reason names — DNS, a firewall, a certificate — is enough. If it says
+  the move would replace `https` with plaintext, it will not retry: that has to be done on the
+  device with `set-control-url`.
 - **Plaintext to a non-loopback address is refused.** Agents will not send an enrolment
   token or a session signature in the clear. Use TLS.
 - **`/readyz` is the right thing to check**, not `/healthz`: it reports the database and the

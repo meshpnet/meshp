@@ -44,6 +44,10 @@ type StateBuilder struct {
 	// built, is reported. Never nil — a builder constructed without one discards, so a test
 	// does not have to supply a logger to get a state.
 	log *slog.Logger
+
+	// announce is the address this control plane tells agents it can be reached at, or empty
+	// when it announces none (ADR-0034).
+	announce string
 }
 
 // NewStateBuilder returns a builder reading from st.
@@ -67,6 +71,30 @@ func (b *StateBuilder) WithLogger(l *slog.Logger) *StateBuilder {
 func (b *StateBuilder) WithRelays(relays *meshpv1.RelayConfig) *StateBuilder {
 	b.relays = relays
 	return b
+}
+
+// WithControlPlane announces an address for this control plane in every state it builds.
+//
+// Empty announces nothing, which is the default and what every deployment that has not moved
+// wants: the field is then absent, and an agent keeps the address it has.
+func (b *StateBuilder) WithControlPlane(url string) *StateBuilder {
+	b.announce = url
+	return b
+}
+
+// announced stamps the announcement onto a state about to be sent.
+//
+// On every state, of every kind, and not versioned. The announcement comes from configuration
+// rather than from any network's contents, the way a drained relay does, so no network's
+// version moves when it changes — and an agent must hear it on its next state whatever that
+// state turns out to be. The cheap ones matter most: a device that is already current is sent
+// an empty delta each time it connects, and that empty delta is how every device in a quiet
+// network learns its control plane has moved.
+func (b *StateBuilder) announced(delta *meshpv1.StateDelta) *meshpv1.StateDelta {
+	if delta != nil && b.announce != "" {
+		delta.ControlPlane = &meshpv1.ControlPlane{Url: b.announce}
+	}
+	return delta
 }
 
 // relayConfig is what agents should be told about relays right now.
@@ -133,7 +161,19 @@ func (b *StateBuilder) relayConfig(ctx context.Context) *meshpv1.RelayConfig {
 //     a database restore, or against a different deployment — and the safe answer is to
 //     replace what it has rather than patch it.
 //   - An agent whose delta would be larger than a snapshot may as well have the snapshot.
+//
+// Whichever it is carries the control plane's announced address, if it has one.
 func (b *StateBuilder) For(ctx context.Context, membershipID uuid.UUID, fromVersion uint64) (*meshpv1.StateDelta, error) {
+	delta, err := b.build(ctx, membershipID, fromVersion)
+	if err != nil {
+		return nil, err
+	}
+	return b.announced(delta), nil
+}
+
+// build is For without the announcement: the choice between a delta and a snapshot, and the
+// state itself. Separate so that the four ways out of it cannot each need remembering.
+func (b *StateBuilder) build(ctx context.Context, membershipID uuid.UUID, fromVersion uint64) (*meshpv1.StateDelta, error) {
 	membership, err := b.store.Queries().GetMembershipForSession(ctx, membershipID)
 	if err != nil {
 		return nil, fmt.Errorf("session: loading membership: %w", err)
@@ -213,7 +253,11 @@ func (b *StateBuilder) Snapshot(ctx context.Context, membershipID uuid.UUID) (*m
 	if err != nil {
 		return nil, fmt.Errorf("session: loading membership: %w", err)
 	}
-	return b.snapshot(ctx, membership)
+	delta, err := b.snapshot(ctx, membership)
+	if err != nil {
+		return nil, err
+	}
+	return b.announced(delta), nil
 }
 
 func (b *StateBuilder) snapshot(ctx context.Context, membership dbgen.GetMembershipForSessionRow) (*meshpv1.StateDelta, error) {

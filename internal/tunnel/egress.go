@@ -109,7 +109,9 @@ func (r *Reconciler) applyEgress(ctx context.Context, iface string, own []netip.
 	// named — and the device adds the ones only it can see: the network it is attached to,
 	// and the link-local world underneath it.
 	carve, err := egress.Compute(ctx, egress.Inputs{
-		ControlURL:     r.membership.ControlURL,
+		// Read now rather than at construction: a control plane that has moved must be what
+		// stays reachable, not the address this reconciler was built with (ADR-0034).
+		ControlURL:     r.membershipNow().ControlURL,
 		RelayEndpoints: relays,
 		LocalPrefixes:  egress.LocalNetworks(r.tunnelAddresses(own)),
 		ExtraPrefixes:  excluded,

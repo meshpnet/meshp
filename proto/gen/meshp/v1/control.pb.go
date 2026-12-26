@@ -88,7 +88,7 @@ func (x TunnelConfig_FailClosed) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TunnelConfig_FailClosed.Descriptor instead.
 func (TunnelConfig_FailClosed) EnumDescriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{9, 0}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{10, 0}
 }
 
 type RouteGroupAssignment_Mode int32
@@ -137,7 +137,7 @@ func (x RouteGroupAssignment_Mode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RouteGroupAssignment_Mode.Descriptor instead.
 func (RouteGroupAssignment_Mode) EnumDescriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{15, 0}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{16, 0}
 }
 
 type RouteCandidate_Health int32
@@ -195,7 +195,7 @@ func (x RouteCandidate_Health) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RouteCandidate_Health.Descriptor instead.
 func (RouteCandidate_Health) EnumDescriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{16, 0}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{17, 0}
 }
 
 type IceCandidate_Kind int32
@@ -250,7 +250,7 @@ func (x IceCandidate_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IceCandidate_Kind.Descriptor instead.
 func (IceCandidate_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{22, 0}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{23, 0}
 }
 
 type PathReport_PeerPath_Kind int32
@@ -302,7 +302,7 @@ func (x PathReport_PeerPath_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PathReport_PeerPath_Kind.Descriptor instead.
 func (PathReport_PeerPath_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{24, 0, 0}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{25, 0, 0}
 }
 
 type ClientMessage struct {
@@ -932,7 +932,13 @@ type StateDelta struct {
 	// What this device has been made responsible for carrying into the network it
 	// sits in. Present only when changed; an empty groups list inside a present
 	// message means this device carries nothing, which is different from absent.
-	Advertised    *AdvertisedRoutes `protobuf:"bytes,11,opt,name=advertised,proto3" json:"advertised,omitempty"`
+	Advertised *AdvertisedRoutes `protobuf:"bytes,11,opt,name=advertised,proto3" json:"advertised,omitempty"`
+	// Where this deployment's control plane wants to be reached from now on
+	// (ADR-0034). On every state while an operator has one configured, and not
+	// versioned, so absent means nothing is announced now — in a delta too, unlike
+	// the fields above. An agent then stops trying an address announced earlier and
+	// keeps the one it has: absent is never an instruction to forget that.
+	ControlPlane  *ControlPlane `protobuf:"bytes,12,opt,name=control_plane,json=controlPlane,proto3" json:"control_plane,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1044,6 +1050,70 @@ func (x *StateDelta) GetAdvertised() *AdvertisedRoutes {
 	return nil
 }
 
+func (x *StateDelta) GetControlPlane() *ControlPlane {
+	if x != nil {
+		return x.ControlPlane
+	}
+	return nil
+}
+
+// ControlPlane is an address the control plane announces for itself.
+//
+// Desired state rather than a command, for the reason relay endpoints are
+// (ADR-0017): it is a deployment-wide fact that changes rarely, and a device that
+// reconnects must hear it again without anybody having to resend it. Sent with
+// every delta while an operator has one configured.
+//
+// An agent does not obey this. It validates the address exactly as `meshp join`
+// validates one, refuses to move from https to plaintext, completes an
+// authenticated session there — the challenge signed with its identity key, and a
+// ServerHello naming the network it already belongs to — and only then persists it
+// and moves. Until that succeeds it goes on using the address it has.
+type ControlPlane struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A scheme and host only, as `meshp join --control-url` takes one.
+	Url           string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ControlPlane) Reset() {
+	*x = ControlPlane{}
+	mi := &file_meshp_v1_control_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ControlPlane) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ControlPlane) ProtoMessage() {}
+
+func (x *ControlPlane) ProtoReflect() protoreflect.Message {
+	mi := &file_meshp_v1_control_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ControlPlane.ProtoReflect.Descriptor instead.
+func (*ControlPlane) Descriptor() ([]byte, []int) {
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ControlPlane) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
 // AdvertisedRoutes is the advertiser's own half of a route group.
 //
 // Separate from RouteGroupAssignment because the two say opposite things to
@@ -1061,7 +1131,7 @@ type AdvertisedRoutes struct {
 
 func (x *AdvertisedRoutes) Reset() {
 	*x = AdvertisedRoutes{}
-	mi := &file_meshp_v1_control_proto_msgTypes[6]
+	mi := &file_meshp_v1_control_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1073,7 +1143,7 @@ func (x *AdvertisedRoutes) String() string {
 func (*AdvertisedRoutes) ProtoMessage() {}
 
 func (x *AdvertisedRoutes) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[6]
+	mi := &file_meshp_v1_control_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1086,7 +1156,7 @@ func (x *AdvertisedRoutes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdvertisedRoutes.ProtoReflect.Descriptor instead.
 func (*AdvertisedRoutes) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{6}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *AdvertisedRoutes) GetGroups() []*AdvertisedRoutes_Group {
@@ -1110,7 +1180,7 @@ type StateAck struct {
 
 func (x *StateAck) Reset() {
 	*x = StateAck{}
-	mi := &file_meshp_v1_control_proto_msgTypes[7]
+	mi := &file_meshp_v1_control_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1122,7 +1192,7 @@ func (x *StateAck) String() string {
 func (*StateAck) ProtoMessage() {}
 
 func (x *StateAck) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[7]
+	mi := &file_meshp_v1_control_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1135,7 +1205,7 @@ func (x *StateAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StateAck.ProtoReflect.Descriptor instead.
 func (*StateAck) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{7}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StateAck) GetAppliedVersion() uint64 {
@@ -1189,7 +1259,7 @@ type Peer struct {
 
 func (x *Peer) Reset() {
 	*x = Peer{}
-	mi := &file_meshp_v1_control_proto_msgTypes[8]
+	mi := &file_meshp_v1_control_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1201,7 +1271,7 @@ func (x *Peer) String() string {
 func (*Peer) ProtoMessage() {}
 
 func (x *Peer) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[8]
+	mi := &file_meshp_v1_control_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1214,7 +1284,7 @@ func (x *Peer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Peer.ProtoReflect.Descriptor instead.
 func (*Peer) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{8}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Peer) GetPublicKey() string {
@@ -1302,7 +1372,7 @@ type TunnelConfig struct {
 
 func (x *TunnelConfig) Reset() {
 	*x = TunnelConfig{}
-	mi := &file_meshp_v1_control_proto_msgTypes[9]
+	mi := &file_meshp_v1_control_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1314,7 +1384,7 @@ func (x *TunnelConfig) String() string {
 func (*TunnelConfig) ProtoMessage() {}
 
 func (x *TunnelConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[9]
+	mi := &file_meshp_v1_control_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1327,7 +1397,7 @@ func (x *TunnelConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelConfig.ProtoReflect.Descriptor instead.
 func (*TunnelConfig) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{9}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *TunnelConfig) GetMtu() uint32 {
@@ -1373,7 +1443,7 @@ type DnsConfig struct {
 
 func (x *DnsConfig) Reset() {
 	*x = DnsConfig{}
-	mi := &file_meshp_v1_control_proto_msgTypes[10]
+	mi := &file_meshp_v1_control_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1385,7 +1455,7 @@ func (x *DnsConfig) String() string {
 func (*DnsConfig) ProtoMessage() {}
 
 func (x *DnsConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[10]
+	mi := &file_meshp_v1_control_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1398,7 +1468,7 @@ func (x *DnsConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DnsConfig.ProtoReflect.Descriptor instead.
 func (*DnsConfig) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{10}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DnsConfig) GetNameservers() []string {
@@ -1458,7 +1528,7 @@ type PacketFilter struct {
 
 func (x *PacketFilter) Reset() {
 	*x = PacketFilter{}
-	mi := &file_meshp_v1_control_proto_msgTypes[11]
+	mi := &file_meshp_v1_control_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1470,7 +1540,7 @@ func (x *PacketFilter) String() string {
 func (*PacketFilter) ProtoMessage() {}
 
 func (x *PacketFilter) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[11]
+	mi := &file_meshp_v1_control_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1483,7 +1553,7 @@ func (x *PacketFilter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PacketFilter.ProtoReflect.Descriptor instead.
 func (*PacketFilter) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{11}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PacketFilter) GetInbound() []*PacketFilter_Rule {
@@ -1525,7 +1595,7 @@ type RelayTokenRequest struct {
 
 func (x *RelayTokenRequest) Reset() {
 	*x = RelayTokenRequest{}
-	mi := &file_meshp_v1_control_proto_msgTypes[12]
+	mi := &file_meshp_v1_control_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1537,7 +1607,7 @@ func (x *RelayTokenRequest) String() string {
 func (*RelayTokenRequest) ProtoMessage() {}
 
 func (x *RelayTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[12]
+	mi := &file_meshp_v1_control_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1550,7 +1620,7 @@ func (x *RelayTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayTokenRequest.ProtoReflect.Descriptor instead.
 func (*RelayTokenRequest) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{12}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{13}
 }
 
 type RelayToken struct {
@@ -1566,7 +1636,7 @@ type RelayToken struct {
 
 func (x *RelayToken) Reset() {
 	*x = RelayToken{}
-	mi := &file_meshp_v1_control_proto_msgTypes[13]
+	mi := &file_meshp_v1_control_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1578,7 +1648,7 @@ func (x *RelayToken) String() string {
 func (*RelayToken) ProtoMessage() {}
 
 func (x *RelayToken) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[13]
+	mi := &file_meshp_v1_control_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1591,7 +1661,7 @@ func (x *RelayToken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayToken.ProtoReflect.Descriptor instead.
 func (*RelayToken) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{13}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *RelayToken) GetToken() []byte {
@@ -1625,7 +1695,7 @@ type RelayConfig struct {
 
 func (x *RelayConfig) Reset() {
 	*x = RelayConfig{}
-	mi := &file_meshp_v1_control_proto_msgTypes[14]
+	mi := &file_meshp_v1_control_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1637,7 +1707,7 @@ func (x *RelayConfig) String() string {
 func (*RelayConfig) ProtoMessage() {}
 
 func (x *RelayConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[14]
+	mi := &file_meshp_v1_control_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1650,7 +1720,7 @@ func (x *RelayConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayConfig.ProtoReflect.Descriptor instead.
 func (*RelayConfig) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{14}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RelayConfig) GetRelays() []*RelayConfig_Relay {
@@ -1689,7 +1759,7 @@ type RouteGroupAssignment struct {
 
 func (x *RouteGroupAssignment) Reset() {
 	*x = RouteGroupAssignment{}
-	mi := &file_meshp_v1_control_proto_msgTypes[15]
+	mi := &file_meshp_v1_control_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1701,7 +1771,7 @@ func (x *RouteGroupAssignment) String() string {
 func (*RouteGroupAssignment) ProtoMessage() {}
 
 func (x *RouteGroupAssignment) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[15]
+	mi := &file_meshp_v1_control_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1714,7 +1784,7 @@ func (x *RouteGroupAssignment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteGroupAssignment.ProtoReflect.Descriptor instead.
 func (*RouteGroupAssignment) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{15}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RouteGroupAssignment) GetRouteGroupId() string {
@@ -1791,7 +1861,7 @@ type RouteCandidate struct {
 
 func (x *RouteCandidate) Reset() {
 	*x = RouteCandidate{}
-	mi := &file_meshp_v1_control_proto_msgTypes[16]
+	mi := &file_meshp_v1_control_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1803,7 +1873,7 @@ func (x *RouteCandidate) String() string {
 func (*RouteCandidate) ProtoMessage() {}
 
 func (x *RouteCandidate) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[16]
+	mi := &file_meshp_v1_control_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1816,7 +1886,7 @@ func (x *RouteCandidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteCandidate.ProtoReflect.Descriptor instead.
 func (*RouteCandidate) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{16}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RouteCandidate) GetAdvertiserId() string {
@@ -1892,7 +1962,7 @@ type LocalFailoverPolicy struct {
 
 func (x *LocalFailoverPolicy) Reset() {
 	*x = LocalFailoverPolicy{}
-	mi := &file_meshp_v1_control_proto_msgTypes[17]
+	mi := &file_meshp_v1_control_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1904,7 +1974,7 @@ func (x *LocalFailoverPolicy) String() string {
 func (*LocalFailoverPolicy) ProtoMessage() {}
 
 func (x *LocalFailoverPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[17]
+	mi := &file_meshp_v1_control_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1917,7 +1987,7 @@ func (x *LocalFailoverPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalFailoverPolicy.ProtoReflect.Descriptor instead.
 func (*LocalFailoverPolicy) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{17}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *LocalFailoverPolicy) GetEnabled() bool {
@@ -1987,7 +2057,7 @@ type SignalEnvelope struct {
 
 func (x *SignalEnvelope) Reset() {
 	*x = SignalEnvelope{}
-	mi := &file_meshp_v1_control_proto_msgTypes[18]
+	mi := &file_meshp_v1_control_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1999,7 +2069,7 @@ func (x *SignalEnvelope) String() string {
 func (*SignalEnvelope) ProtoMessage() {}
 
 func (x *SignalEnvelope) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[18]
+	mi := &file_meshp_v1_control_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2012,7 +2082,7 @@ func (x *SignalEnvelope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignalEnvelope.ProtoReflect.Descriptor instead.
 func (*SignalEnvelope) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{18}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SignalEnvelope) GetFromMembershipId() string {
@@ -2119,7 +2189,7 @@ type IceOffer struct {
 
 func (x *IceOffer) Reset() {
 	*x = IceOffer{}
-	mi := &file_meshp_v1_control_proto_msgTypes[19]
+	mi := &file_meshp_v1_control_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2131,7 +2201,7 @@ func (x *IceOffer) String() string {
 func (*IceOffer) ProtoMessage() {}
 
 func (x *IceOffer) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[19]
+	mi := &file_meshp_v1_control_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2144,7 +2214,7 @@ func (x *IceOffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IceOffer.ProtoReflect.Descriptor instead.
 func (*IceOffer) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{19}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *IceOffer) GetCandidates() []*IceCandidate {
@@ -2188,7 +2258,7 @@ type IceAnswer struct {
 
 func (x *IceAnswer) Reset() {
 	*x = IceAnswer{}
-	mi := &file_meshp_v1_control_proto_msgTypes[20]
+	mi := &file_meshp_v1_control_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2200,7 +2270,7 @@ func (x *IceAnswer) String() string {
 func (*IceAnswer) ProtoMessage() {}
 
 func (x *IceAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[20]
+	mi := &file_meshp_v1_control_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2213,7 +2283,7 @@ func (x *IceAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IceAnswer.ProtoReflect.Descriptor instead.
 func (*IceAnswer) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{20}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *IceAnswer) GetCandidates() []*IceCandidate {
@@ -2260,7 +2330,7 @@ type IceCandidates struct {
 
 func (x *IceCandidates) Reset() {
 	*x = IceCandidates{}
-	mi := &file_meshp_v1_control_proto_msgTypes[21]
+	mi := &file_meshp_v1_control_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2272,7 +2342,7 @@ func (x *IceCandidates) String() string {
 func (*IceCandidates) ProtoMessage() {}
 
 func (x *IceCandidates) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[21]
+	mi := &file_meshp_v1_control_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2285,7 +2355,7 @@ func (x *IceCandidates) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IceCandidates.ProtoReflect.Descriptor instead.
 func (*IceCandidates) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{21}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *IceCandidates) GetCandidates() []*IceCandidate {
@@ -2308,7 +2378,7 @@ type IceCandidate struct {
 
 func (x *IceCandidate) Reset() {
 	*x = IceCandidate{}
-	mi := &file_meshp_v1_control_proto_msgTypes[22]
+	mi := &file_meshp_v1_control_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2320,7 +2390,7 @@ func (x *IceCandidate) String() string {
 func (*IceCandidate) ProtoMessage() {}
 
 func (x *IceCandidate) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[22]
+	mi := &file_meshp_v1_control_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2333,7 +2403,7 @@ func (x *IceCandidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IceCandidate.ProtoReflect.Descriptor instead.
 func (*IceCandidate) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{22}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *IceCandidate) GetKind() IceCandidate_Kind {
@@ -2380,7 +2450,7 @@ type PathGiveUp struct {
 
 func (x *PathGiveUp) Reset() {
 	*x = PathGiveUp{}
-	mi := &file_meshp_v1_control_proto_msgTypes[23]
+	mi := &file_meshp_v1_control_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2392,7 +2462,7 @@ func (x *PathGiveUp) String() string {
 func (*PathGiveUp) ProtoMessage() {}
 
 func (x *PathGiveUp) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[23]
+	mi := &file_meshp_v1_control_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2405,7 +2475,7 @@ func (x *PathGiveUp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PathGiveUp.ProtoReflect.Descriptor instead.
 func (*PathGiveUp) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{23}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *PathGiveUp) GetReason() string {
@@ -2425,7 +2495,7 @@ type PathReport struct {
 
 func (x *PathReport) Reset() {
 	*x = PathReport{}
-	mi := &file_meshp_v1_control_proto_msgTypes[24]
+	mi := &file_meshp_v1_control_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2437,7 +2507,7 @@ func (x *PathReport) String() string {
 func (*PathReport) ProtoMessage() {}
 
 func (x *PathReport) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[24]
+	mi := &file_meshp_v1_control_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2450,7 +2520,7 @@ func (x *PathReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PathReport.ProtoReflect.Descriptor instead.
 func (*PathReport) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{24}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *PathReport) GetPaths() []*PathReport_PeerPath {
@@ -2485,7 +2555,7 @@ type ReachabilityReport struct {
 
 func (x *ReachabilityReport) Reset() {
 	*x = ReachabilityReport{}
-	mi := &file_meshp_v1_control_proto_msgTypes[25]
+	mi := &file_meshp_v1_control_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2497,7 +2567,7 @@ func (x *ReachabilityReport) String() string {
 func (*ReachabilityReport) ProtoMessage() {}
 
 func (x *ReachabilityReport) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[25]
+	mi := &file_meshp_v1_control_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2510,7 +2580,7 @@ func (x *ReachabilityReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReachabilityReport.ProtoReflect.Descriptor instead.
 func (*ReachabilityReport) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{25}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ReachabilityReport) GetRouteGroupId() string {
@@ -2579,7 +2649,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_meshp_v1_control_proto_msgTypes[26]
+	mi := &file_meshp_v1_control_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2591,7 +2661,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[26]
+	mi := &file_meshp_v1_control_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2604,7 +2674,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{26}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *Heartbeat) GetAppliedStateVersion() uint64 {
@@ -2633,7 +2703,7 @@ type HeartbeatAck struct {
 
 func (x *HeartbeatAck) Reset() {
 	*x = HeartbeatAck{}
-	mi := &file_meshp_v1_control_proto_msgTypes[27]
+	mi := &file_meshp_v1_control_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2645,7 +2715,7 @@ func (x *HeartbeatAck) String() string {
 func (*HeartbeatAck) ProtoMessage() {}
 
 func (x *HeartbeatAck) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[27]
+	mi := &file_meshp_v1_control_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2658,7 +2728,7 @@ func (x *HeartbeatAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatAck.ProtoReflect.Descriptor instead.
 func (*HeartbeatAck) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{27}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *HeartbeatAck) GetCurrentStateVersion() uint64 {
@@ -2696,7 +2766,7 @@ type Command struct {
 
 func (x *Command) Reset() {
 	*x = Command{}
-	mi := &file_meshp_v1_control_proto_msgTypes[28]
+	mi := &file_meshp_v1_control_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2708,7 +2778,7 @@ func (x *Command) String() string {
 func (*Command) ProtoMessage() {}
 
 func (x *Command) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[28]
+	mi := &file_meshp_v1_control_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2721,7 +2791,7 @@ func (x *Command) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Command.ProtoReflect.Descriptor instead.
 func (*Command) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{28}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Command) GetPayload() isCommand_Payload {
@@ -2792,7 +2862,7 @@ type Revoke struct {
 
 func (x *Revoke) Reset() {
 	*x = Revoke{}
-	mi := &file_meshp_v1_control_proto_msgTypes[29]
+	mi := &file_meshp_v1_control_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2804,7 +2874,7 @@ func (x *Revoke) String() string {
 func (*Revoke) ProtoMessage() {}
 
 func (x *Revoke) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[29]
+	mi := &file_meshp_v1_control_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2817,7 +2887,7 @@ func (x *Revoke) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Revoke.ProtoReflect.Descriptor instead.
 func (*Revoke) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{29}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Revoke) GetReason() string {
@@ -2844,7 +2914,7 @@ type Reconnect struct {
 
 func (x *Reconnect) Reset() {
 	*x = Reconnect{}
-	mi := &file_meshp_v1_control_proto_msgTypes[30]
+	mi := &file_meshp_v1_control_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2856,7 +2926,7 @@ func (x *Reconnect) String() string {
 func (*Reconnect) ProtoMessage() {}
 
 func (x *Reconnect) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[30]
+	mi := &file_meshp_v1_control_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2869,7 +2939,7 @@ func (x *Reconnect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Reconnect.ProtoReflect.Descriptor instead.
 func (*Reconnect) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{30}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Reconnect) GetReason() string {
@@ -2897,7 +2967,7 @@ type CollectDiagnostics struct {
 
 func (x *CollectDiagnostics) Reset() {
 	*x = CollectDiagnostics{}
-	mi := &file_meshp_v1_control_proto_msgTypes[31]
+	mi := &file_meshp_v1_control_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2909,7 +2979,7 @@ func (x *CollectDiagnostics) String() string {
 func (*CollectDiagnostics) ProtoMessage() {}
 
 func (x *CollectDiagnostics) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[31]
+	mi := &file_meshp_v1_control_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2922,7 +2992,7 @@ func (x *CollectDiagnostics) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectDiagnostics.ProtoReflect.Descriptor instead.
 func (*CollectDiagnostics) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{31}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *CollectDiagnostics) GetUploadUrl() string {
@@ -2956,7 +3026,7 @@ type AdvertisedRoutes_Group struct {
 
 func (x *AdvertisedRoutes_Group) Reset() {
 	*x = AdvertisedRoutes_Group{}
-	mi := &file_meshp_v1_control_proto_msgTypes[32]
+	mi := &file_meshp_v1_control_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2968,7 +3038,7 @@ func (x *AdvertisedRoutes_Group) String() string {
 func (*AdvertisedRoutes_Group) ProtoMessage() {}
 
 func (x *AdvertisedRoutes_Group) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[32]
+	mi := &file_meshp_v1_control_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2981,7 +3051,7 @@ func (x *AdvertisedRoutes_Group) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdvertisedRoutes_Group.ProtoReflect.Descriptor instead.
 func (*AdvertisedRoutes_Group) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{6, 0}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{7, 0}
 }
 
 func (x *AdvertisedRoutes_Group) GetRouteGroupId() string {
@@ -3024,7 +3094,7 @@ type DnsConfig_Route struct {
 
 func (x *DnsConfig_Route) Reset() {
 	*x = DnsConfig_Route{}
-	mi := &file_meshp_v1_control_proto_msgTypes[33]
+	mi := &file_meshp_v1_control_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3036,7 +3106,7 @@ func (x *DnsConfig_Route) String() string {
 func (*DnsConfig_Route) ProtoMessage() {}
 
 func (x *DnsConfig_Route) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[33]
+	mi := &file_meshp_v1_control_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3049,7 +3119,7 @@ func (x *DnsConfig_Route) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DnsConfig_Route.ProtoReflect.Descriptor instead.
 func (*DnsConfig_Route) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{10, 0}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{11, 0}
 }
 
 func (x *DnsConfig_Route) GetDomain() string {
@@ -3093,7 +3163,7 @@ type DnsConfig_Record struct {
 
 func (x *DnsConfig_Record) Reset() {
 	*x = DnsConfig_Record{}
-	mi := &file_meshp_v1_control_proto_msgTypes[34]
+	mi := &file_meshp_v1_control_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3105,7 +3175,7 @@ func (x *DnsConfig_Record) String() string {
 func (*DnsConfig_Record) ProtoMessage() {}
 
 func (x *DnsConfig_Record) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[34]
+	mi := &file_meshp_v1_control_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3118,7 +3188,7 @@ func (x *DnsConfig_Record) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DnsConfig_Record.ProtoReflect.Descriptor instead.
 func (*DnsConfig_Record) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{10, 1}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{11, 1}
 }
 
 func (x *DnsConfig_Record) GetName() string {
@@ -3162,7 +3232,7 @@ type PacketFilter_Rule struct {
 
 func (x *PacketFilter_Rule) Reset() {
 	*x = PacketFilter_Rule{}
-	mi := &file_meshp_v1_control_proto_msgTypes[35]
+	mi := &file_meshp_v1_control_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3174,7 +3244,7 @@ func (x *PacketFilter_Rule) String() string {
 func (*PacketFilter_Rule) ProtoMessage() {}
 
 func (x *PacketFilter_Rule) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[35]
+	mi := &file_meshp_v1_control_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3187,7 +3257,7 @@ func (x *PacketFilter_Rule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PacketFilter_Rule.ProtoReflect.Descriptor instead.
 func (*PacketFilter_Rule) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{11, 0}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{12, 0}
 }
 
 func (x *PacketFilter_Rule) GetSrcPrefixes() []string {
@@ -3237,7 +3307,7 @@ type RelayConfig_Relay struct {
 
 func (x *RelayConfig_Relay) Reset() {
 	*x = RelayConfig_Relay{}
-	mi := &file_meshp_v1_control_proto_msgTypes[36]
+	mi := &file_meshp_v1_control_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3249,7 +3319,7 @@ func (x *RelayConfig_Relay) String() string {
 func (*RelayConfig_Relay) ProtoMessage() {}
 
 func (x *RelayConfig_Relay) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[36]
+	mi := &file_meshp_v1_control_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3262,7 +3332,7 @@ func (x *RelayConfig_Relay) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayConfig_Relay.ProtoReflect.Descriptor instead.
 func (*RelayConfig_Relay) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{14, 0}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{15, 0}
 }
 
 func (x *RelayConfig_Relay) GetId() string {
@@ -3320,7 +3390,7 @@ type RouteGroupAssignment_MappedPrefix struct {
 
 func (x *RouteGroupAssignment_MappedPrefix) Reset() {
 	*x = RouteGroupAssignment_MappedPrefix{}
-	mi := &file_meshp_v1_control_proto_msgTypes[37]
+	mi := &file_meshp_v1_control_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3332,7 +3402,7 @@ func (x *RouteGroupAssignment_MappedPrefix) String() string {
 func (*RouteGroupAssignment_MappedPrefix) ProtoMessage() {}
 
 func (x *RouteGroupAssignment_MappedPrefix) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[37]
+	mi := &file_meshp_v1_control_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3345,7 +3415,7 @@ func (x *RouteGroupAssignment_MappedPrefix) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use RouteGroupAssignment_MappedPrefix.ProtoReflect.Descriptor instead.
 func (*RouteGroupAssignment_MappedPrefix) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{15, 0}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{16, 0}
 }
 
 func (x *RouteGroupAssignment_MappedPrefix) GetPrefix() string {
@@ -3377,7 +3447,7 @@ type PathReport_PeerPath struct {
 
 func (x *PathReport_PeerPath) Reset() {
 	*x = PathReport_PeerPath{}
-	mi := &file_meshp_v1_control_proto_msgTypes[38]
+	mi := &file_meshp_v1_control_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3389,7 +3459,7 @@ func (x *PathReport_PeerPath) String() string {
 func (*PathReport_PeerPath) ProtoMessage() {}
 
 func (x *PathReport_PeerPath) ProtoReflect() protoreflect.Message {
-	mi := &file_meshp_v1_control_proto_msgTypes[38]
+	mi := &file_meshp_v1_control_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3402,7 +3472,7 @@ func (x *PathReport_PeerPath) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PathReport_PeerPath.ProtoReflect.Descriptor instead.
 func (*PathReport_PeerPath) Descriptor() ([]byte, []int) {
-	return file_meshp_v1_control_proto_rawDescGZIP(), []int{24, 0}
+	return file_meshp_v1_control_proto_rawDescGZIP(), []int{25, 0}
 }
 
 func (x *PathReport_PeerPath) GetPeerPublicKey() string {
@@ -3509,7 +3579,7 @@ const file_meshp_v1_control_proto_rawDesc = "" +
 	"network_id\x18\x03 \x01(\tR\tnetworkId\x12\x1c\n" +
 	"\taddresses\x18\x04 \x03(\tR\taddresses\x122\n" +
 	"\x15current_state_version\x18\x05 \x01(\x04R\x13currentStateVersion\x12)\n" +
-	"\x10snapshot_follows\x18\x06 \x01(\bR\x0fsnapshotFollows\"\x97\x04\n" +
+	"\x10snapshot_follows\x18\x06 \x01(\bR\x0fsnapshotFollows\"\xd4\x04\n" +
 	"\n" +
 	"StateDelta\x12!\n" +
 	"\ffrom_version\x18\x01 \x01(\x04R\vfromVersion\x12\x1d\n" +
@@ -3526,7 +3596,10 @@ const file_meshp_v1_control_proto_rawDesc = "" +
 	" \x01(\v2\x16.meshp.v1.TunnelConfigR\x06tunnel\x12:\n" +
 	"\n" +
 	"advertised\x18\v \x01(\v2\x1a.meshp.v1.AdvertisedRoutesR\n" +
-	"advertised\"\xd6\x01\n" +
+	"advertised\x12;\n" +
+	"\rcontrol_plane\x18\f \x01(\v2\x16.meshp.v1.ControlPlaneR\fcontrolPlane\" \n" +
+	"\fControlPlane\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\"\xd6\x01\n" +
 	"\x10AdvertisedRoutes\x128\n" +
 	"\x06groups\x18\x01 \x03(\v2 .meshp.v1.AdvertisedRoutes.GroupR\x06groups\x1a\x87\x01\n" +
 	"\x05Group\x12$\n" +
@@ -3755,7 +3828,7 @@ func file_meshp_v1_control_proto_rawDescGZIP() []byte {
 }
 
 var file_meshp_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_meshp_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_meshp_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_meshp_v1_control_proto_goTypes = []any{
 	(TunnelConfig_FailClosed)(0),              // 0: meshp.v1.TunnelConfig.FailClosed
 	(RouteGroupAssignment_Mode)(0),            // 1: meshp.v1.RouteGroupAssignment.Mode
@@ -3768,92 +3841,94 @@ var file_meshp_v1_control_proto_goTypes = []any{
 	(*AgentCapabilities)(nil),                 // 8: meshp.v1.AgentCapabilities
 	(*ServerHello)(nil),                       // 9: meshp.v1.ServerHello
 	(*StateDelta)(nil),                        // 10: meshp.v1.StateDelta
-	(*AdvertisedRoutes)(nil),                  // 11: meshp.v1.AdvertisedRoutes
-	(*StateAck)(nil),                          // 12: meshp.v1.StateAck
-	(*Peer)(nil),                              // 13: meshp.v1.Peer
-	(*TunnelConfig)(nil),                      // 14: meshp.v1.TunnelConfig
-	(*DnsConfig)(nil),                         // 15: meshp.v1.DnsConfig
-	(*PacketFilter)(nil),                      // 16: meshp.v1.PacketFilter
-	(*RelayTokenRequest)(nil),                 // 17: meshp.v1.RelayTokenRequest
-	(*RelayToken)(nil),                        // 18: meshp.v1.RelayToken
-	(*RelayConfig)(nil),                       // 19: meshp.v1.RelayConfig
-	(*RouteGroupAssignment)(nil),              // 20: meshp.v1.RouteGroupAssignment
-	(*RouteCandidate)(nil),                    // 21: meshp.v1.RouteCandidate
-	(*LocalFailoverPolicy)(nil),               // 22: meshp.v1.LocalFailoverPolicy
-	(*SignalEnvelope)(nil),                    // 23: meshp.v1.SignalEnvelope
-	(*IceOffer)(nil),                          // 24: meshp.v1.IceOffer
-	(*IceAnswer)(nil),                         // 25: meshp.v1.IceAnswer
-	(*IceCandidates)(nil),                     // 26: meshp.v1.IceCandidates
-	(*IceCandidate)(nil),                      // 27: meshp.v1.IceCandidate
-	(*PathGiveUp)(nil),                        // 28: meshp.v1.PathGiveUp
-	(*PathReport)(nil),                        // 29: meshp.v1.PathReport
-	(*ReachabilityReport)(nil),                // 30: meshp.v1.ReachabilityReport
-	(*Heartbeat)(nil),                         // 31: meshp.v1.Heartbeat
-	(*HeartbeatAck)(nil),                      // 32: meshp.v1.HeartbeatAck
-	(*Command)(nil),                           // 33: meshp.v1.Command
-	(*Revoke)(nil),                            // 34: meshp.v1.Revoke
-	(*Reconnect)(nil),                         // 35: meshp.v1.Reconnect
-	(*CollectDiagnostics)(nil),                // 36: meshp.v1.CollectDiagnostics
-	(*AdvertisedRoutes_Group)(nil),            // 37: meshp.v1.AdvertisedRoutes.Group
-	(*DnsConfig_Route)(nil),                   // 38: meshp.v1.DnsConfig.Route
-	(*DnsConfig_Record)(nil),                  // 39: meshp.v1.DnsConfig.Record
-	(*PacketFilter_Rule)(nil),                 // 40: meshp.v1.PacketFilter.Rule
-	(*RelayConfig_Relay)(nil),                 // 41: meshp.v1.RelayConfig.Relay
-	(*RouteGroupAssignment_MappedPrefix)(nil), // 42: meshp.v1.RouteGroupAssignment.MappedPrefix
-	(*PathReport_PeerPath)(nil),               // 43: meshp.v1.PathReport.PeerPath
+	(*ControlPlane)(nil),                      // 11: meshp.v1.ControlPlane
+	(*AdvertisedRoutes)(nil),                  // 12: meshp.v1.AdvertisedRoutes
+	(*StateAck)(nil),                          // 13: meshp.v1.StateAck
+	(*Peer)(nil),                              // 14: meshp.v1.Peer
+	(*TunnelConfig)(nil),                      // 15: meshp.v1.TunnelConfig
+	(*DnsConfig)(nil),                         // 16: meshp.v1.DnsConfig
+	(*PacketFilter)(nil),                      // 17: meshp.v1.PacketFilter
+	(*RelayTokenRequest)(nil),                 // 18: meshp.v1.RelayTokenRequest
+	(*RelayToken)(nil),                        // 19: meshp.v1.RelayToken
+	(*RelayConfig)(nil),                       // 20: meshp.v1.RelayConfig
+	(*RouteGroupAssignment)(nil),              // 21: meshp.v1.RouteGroupAssignment
+	(*RouteCandidate)(nil),                    // 22: meshp.v1.RouteCandidate
+	(*LocalFailoverPolicy)(nil),               // 23: meshp.v1.LocalFailoverPolicy
+	(*SignalEnvelope)(nil),                    // 24: meshp.v1.SignalEnvelope
+	(*IceOffer)(nil),                          // 25: meshp.v1.IceOffer
+	(*IceAnswer)(nil),                         // 26: meshp.v1.IceAnswer
+	(*IceCandidates)(nil),                     // 27: meshp.v1.IceCandidates
+	(*IceCandidate)(nil),                      // 28: meshp.v1.IceCandidate
+	(*PathGiveUp)(nil),                        // 29: meshp.v1.PathGiveUp
+	(*PathReport)(nil),                        // 30: meshp.v1.PathReport
+	(*ReachabilityReport)(nil),                // 31: meshp.v1.ReachabilityReport
+	(*Heartbeat)(nil),                         // 32: meshp.v1.Heartbeat
+	(*HeartbeatAck)(nil),                      // 33: meshp.v1.HeartbeatAck
+	(*Command)(nil),                           // 34: meshp.v1.Command
+	(*Revoke)(nil),                            // 35: meshp.v1.Revoke
+	(*Reconnect)(nil),                         // 36: meshp.v1.Reconnect
+	(*CollectDiagnostics)(nil),                // 37: meshp.v1.CollectDiagnostics
+	(*AdvertisedRoutes_Group)(nil),            // 38: meshp.v1.AdvertisedRoutes.Group
+	(*DnsConfig_Route)(nil),                   // 39: meshp.v1.DnsConfig.Route
+	(*DnsConfig_Record)(nil),                  // 40: meshp.v1.DnsConfig.Record
+	(*PacketFilter_Rule)(nil),                 // 41: meshp.v1.PacketFilter.Rule
+	(*RelayConfig_Relay)(nil),                 // 42: meshp.v1.RelayConfig.Relay
+	(*RouteGroupAssignment_MappedPrefix)(nil), // 43: meshp.v1.RouteGroupAssignment.MappedPrefix
+	(*PathReport_PeerPath)(nil),               // 44: meshp.v1.PathReport.PeerPath
 }
 var file_meshp_v1_control_proto_depIdxs = []int32{
 	7,  // 0: meshp.v1.ClientMessage.hello:type_name -> meshp.v1.ClientHello
-	12, // 1: meshp.v1.ClientMessage.state_ack:type_name -> meshp.v1.StateAck
-	23, // 2: meshp.v1.ClientMessage.signal:type_name -> meshp.v1.SignalEnvelope
-	29, // 3: meshp.v1.ClientMessage.path_report:type_name -> meshp.v1.PathReport
-	30, // 4: meshp.v1.ClientMessage.reachability_report:type_name -> meshp.v1.ReachabilityReport
-	31, // 5: meshp.v1.ClientMessage.heartbeat:type_name -> meshp.v1.Heartbeat
-	17, // 6: meshp.v1.ClientMessage.relay_token_request:type_name -> meshp.v1.RelayTokenRequest
+	13, // 1: meshp.v1.ClientMessage.state_ack:type_name -> meshp.v1.StateAck
+	24, // 2: meshp.v1.ClientMessage.signal:type_name -> meshp.v1.SignalEnvelope
+	30, // 3: meshp.v1.ClientMessage.path_report:type_name -> meshp.v1.PathReport
+	31, // 4: meshp.v1.ClientMessage.reachability_report:type_name -> meshp.v1.ReachabilityReport
+	32, // 5: meshp.v1.ClientMessage.heartbeat:type_name -> meshp.v1.Heartbeat
+	18, // 6: meshp.v1.ClientMessage.relay_token_request:type_name -> meshp.v1.RelayTokenRequest
 	9,  // 7: meshp.v1.ServerMessage.hello:type_name -> meshp.v1.ServerHello
 	10, // 8: meshp.v1.ServerMessage.state_delta:type_name -> meshp.v1.StateDelta
-	23, // 9: meshp.v1.ServerMessage.signal:type_name -> meshp.v1.SignalEnvelope
-	33, // 10: meshp.v1.ServerMessage.command:type_name -> meshp.v1.Command
-	32, // 11: meshp.v1.ServerMessage.heartbeat_ack:type_name -> meshp.v1.HeartbeatAck
-	18, // 12: meshp.v1.ServerMessage.relay_token:type_name -> meshp.v1.RelayToken
+	24, // 9: meshp.v1.ServerMessage.signal:type_name -> meshp.v1.SignalEnvelope
+	34, // 10: meshp.v1.ServerMessage.command:type_name -> meshp.v1.Command
+	33, // 11: meshp.v1.ServerMessage.heartbeat_ack:type_name -> meshp.v1.HeartbeatAck
+	19, // 12: meshp.v1.ServerMessage.relay_token:type_name -> meshp.v1.RelayToken
 	8,  // 13: meshp.v1.ClientHello.capabilities:type_name -> meshp.v1.AgentCapabilities
-	13, // 14: meshp.v1.StateDelta.upsert_peers:type_name -> meshp.v1.Peer
-	15, // 15: meshp.v1.StateDelta.dns:type_name -> meshp.v1.DnsConfig
-	16, // 16: meshp.v1.StateDelta.filter:type_name -> meshp.v1.PacketFilter
-	20, // 17: meshp.v1.StateDelta.route_groups:type_name -> meshp.v1.RouteGroupAssignment
-	19, // 18: meshp.v1.StateDelta.relays:type_name -> meshp.v1.RelayConfig
-	14, // 19: meshp.v1.StateDelta.tunnel:type_name -> meshp.v1.TunnelConfig
-	11, // 20: meshp.v1.StateDelta.advertised:type_name -> meshp.v1.AdvertisedRoutes
-	37, // 21: meshp.v1.AdvertisedRoutes.groups:type_name -> meshp.v1.AdvertisedRoutes.Group
-	0,  // 22: meshp.v1.TunnelConfig.fail_closed_policy:type_name -> meshp.v1.TunnelConfig.FailClosed
-	38, // 23: meshp.v1.DnsConfig.routes:type_name -> meshp.v1.DnsConfig.Route
-	39, // 24: meshp.v1.DnsConfig.records:type_name -> meshp.v1.DnsConfig.Record
-	40, // 25: meshp.v1.PacketFilter.inbound:type_name -> meshp.v1.PacketFilter.Rule
-	40, // 26: meshp.v1.PacketFilter.outbound:type_name -> meshp.v1.PacketFilter.Rule
-	41, // 27: meshp.v1.RelayConfig.relays:type_name -> meshp.v1.RelayConfig.Relay
-	1,  // 28: meshp.v1.RouteGroupAssignment.mode:type_name -> meshp.v1.RouteGroupAssignment.Mode
-	21, // 29: meshp.v1.RouteGroupAssignment.candidates:type_name -> meshp.v1.RouteCandidate
-	22, // 30: meshp.v1.RouteGroupAssignment.local_failover:type_name -> meshp.v1.LocalFailoverPolicy
-	42, // 31: meshp.v1.RouteGroupAssignment.mapped_prefixes:type_name -> meshp.v1.RouteGroupAssignment.MappedPrefix
-	2,  // 32: meshp.v1.RouteCandidate.server_health:type_name -> meshp.v1.RouteCandidate.Health
-	24, // 33: meshp.v1.SignalEnvelope.offer:type_name -> meshp.v1.IceOffer
-	25, // 34: meshp.v1.SignalEnvelope.answer:type_name -> meshp.v1.IceAnswer
-	26, // 35: meshp.v1.SignalEnvelope.candidates:type_name -> meshp.v1.IceCandidates
-	28, // 36: meshp.v1.SignalEnvelope.give_up:type_name -> meshp.v1.PathGiveUp
-	27, // 37: meshp.v1.IceOffer.candidates:type_name -> meshp.v1.IceCandidate
-	27, // 38: meshp.v1.IceAnswer.candidates:type_name -> meshp.v1.IceCandidate
-	27, // 39: meshp.v1.IceCandidates.candidates:type_name -> meshp.v1.IceCandidate
-	3,  // 40: meshp.v1.IceCandidate.kind:type_name -> meshp.v1.IceCandidate.Kind
-	43, // 41: meshp.v1.PathReport.paths:type_name -> meshp.v1.PathReport.PeerPath
-	34, // 42: meshp.v1.Command.revoke:type_name -> meshp.v1.Revoke
-	35, // 43: meshp.v1.Command.reconnect:type_name -> meshp.v1.Reconnect
-	36, // 44: meshp.v1.Command.collect_diagnostics:type_name -> meshp.v1.CollectDiagnostics
-	4,  // 45: meshp.v1.PathReport.PeerPath.kind:type_name -> meshp.v1.PathReport.PeerPath.Kind
-	46, // [46:46] is the sub-list for method output_type
-	46, // [46:46] is the sub-list for method input_type
-	46, // [46:46] is the sub-list for extension type_name
-	46, // [46:46] is the sub-list for extension extendee
-	0,  // [0:46] is the sub-list for field type_name
+	14, // 14: meshp.v1.StateDelta.upsert_peers:type_name -> meshp.v1.Peer
+	16, // 15: meshp.v1.StateDelta.dns:type_name -> meshp.v1.DnsConfig
+	17, // 16: meshp.v1.StateDelta.filter:type_name -> meshp.v1.PacketFilter
+	21, // 17: meshp.v1.StateDelta.route_groups:type_name -> meshp.v1.RouteGroupAssignment
+	20, // 18: meshp.v1.StateDelta.relays:type_name -> meshp.v1.RelayConfig
+	15, // 19: meshp.v1.StateDelta.tunnel:type_name -> meshp.v1.TunnelConfig
+	12, // 20: meshp.v1.StateDelta.advertised:type_name -> meshp.v1.AdvertisedRoutes
+	11, // 21: meshp.v1.StateDelta.control_plane:type_name -> meshp.v1.ControlPlane
+	38, // 22: meshp.v1.AdvertisedRoutes.groups:type_name -> meshp.v1.AdvertisedRoutes.Group
+	0,  // 23: meshp.v1.TunnelConfig.fail_closed_policy:type_name -> meshp.v1.TunnelConfig.FailClosed
+	39, // 24: meshp.v1.DnsConfig.routes:type_name -> meshp.v1.DnsConfig.Route
+	40, // 25: meshp.v1.DnsConfig.records:type_name -> meshp.v1.DnsConfig.Record
+	41, // 26: meshp.v1.PacketFilter.inbound:type_name -> meshp.v1.PacketFilter.Rule
+	41, // 27: meshp.v1.PacketFilter.outbound:type_name -> meshp.v1.PacketFilter.Rule
+	42, // 28: meshp.v1.RelayConfig.relays:type_name -> meshp.v1.RelayConfig.Relay
+	1,  // 29: meshp.v1.RouteGroupAssignment.mode:type_name -> meshp.v1.RouteGroupAssignment.Mode
+	22, // 30: meshp.v1.RouteGroupAssignment.candidates:type_name -> meshp.v1.RouteCandidate
+	23, // 31: meshp.v1.RouteGroupAssignment.local_failover:type_name -> meshp.v1.LocalFailoverPolicy
+	43, // 32: meshp.v1.RouteGroupAssignment.mapped_prefixes:type_name -> meshp.v1.RouteGroupAssignment.MappedPrefix
+	2,  // 33: meshp.v1.RouteCandidate.server_health:type_name -> meshp.v1.RouteCandidate.Health
+	25, // 34: meshp.v1.SignalEnvelope.offer:type_name -> meshp.v1.IceOffer
+	26, // 35: meshp.v1.SignalEnvelope.answer:type_name -> meshp.v1.IceAnswer
+	27, // 36: meshp.v1.SignalEnvelope.candidates:type_name -> meshp.v1.IceCandidates
+	29, // 37: meshp.v1.SignalEnvelope.give_up:type_name -> meshp.v1.PathGiveUp
+	28, // 38: meshp.v1.IceOffer.candidates:type_name -> meshp.v1.IceCandidate
+	28, // 39: meshp.v1.IceAnswer.candidates:type_name -> meshp.v1.IceCandidate
+	28, // 40: meshp.v1.IceCandidates.candidates:type_name -> meshp.v1.IceCandidate
+	3,  // 41: meshp.v1.IceCandidate.kind:type_name -> meshp.v1.IceCandidate.Kind
+	44, // 42: meshp.v1.PathReport.paths:type_name -> meshp.v1.PathReport.PeerPath
+	35, // 43: meshp.v1.Command.revoke:type_name -> meshp.v1.Revoke
+	36, // 44: meshp.v1.Command.reconnect:type_name -> meshp.v1.Reconnect
+	37, // 45: meshp.v1.Command.collect_diagnostics:type_name -> meshp.v1.CollectDiagnostics
+	4,  // 46: meshp.v1.PathReport.PeerPath.kind:type_name -> meshp.v1.PathReport.PeerPath.Kind
+	47, // [47:47] is the sub-list for method output_type
+	47, // [47:47] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_meshp_v1_control_proto_init() }
@@ -3878,13 +3953,13 @@ func file_meshp_v1_control_proto_init() {
 		(*ServerMessage_HeartbeatAck)(nil),
 		(*ServerMessage_RelayToken)(nil),
 	}
-	file_meshp_v1_control_proto_msgTypes[18].OneofWrappers = []any{
+	file_meshp_v1_control_proto_msgTypes[19].OneofWrappers = []any{
 		(*SignalEnvelope_Offer)(nil),
 		(*SignalEnvelope_Answer)(nil),
 		(*SignalEnvelope_Candidates)(nil),
 		(*SignalEnvelope_GiveUp)(nil),
 	}
-	file_meshp_v1_control_proto_msgTypes[28].OneofWrappers = []any{
+	file_meshp_v1_control_proto_msgTypes[29].OneofWrappers = []any{
 		(*Command_Revoke)(nil),
 		(*Command_Reconnect)(nil),
 		(*Command_CollectDiagnostics)(nil),
@@ -3895,7 +3970,7 @@ func file_meshp_v1_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_meshp_v1_control_proto_rawDesc), len(file_meshp_v1_control_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   39,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

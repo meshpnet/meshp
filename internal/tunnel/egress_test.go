@@ -200,6 +200,39 @@ func TestTheCarveoutReachesTheLock(t *testing.T) {
 	}
 }
 
+// A control plane that moves takes its hole in the lock with it (ADR-0034). The next pass
+// keeps the new address reachable outside the tunnel and stops keeping the old one — which
+// would otherwise be a permanent exception to fail-closed for somewhere this device no longer
+// talks to, while its real control channel went into the tunnel.
+func TestAMovedControlPlaneMovesTheCarveout(t *testing.T) {
+	r, filter, _, _ := withEgress(t)
+	if _, err := r.Apply(context.Background(), egressState(1)); err != nil {
+		t.Fatal(err)
+	}
+
+	r.SetControlURL("https://203.0.113.20:443")
+	if _, err := r.Apply(context.Background(), egressState(1)); err != nil {
+		t.Fatal(err)
+	}
+
+	last := filter.endpoints[len(filter.endpoints)-1]
+	var sawNew, sawOld bool
+	for _, ep := range last {
+		switch ep.String() {
+		case "203.0.113.20:443":
+			sawNew = true
+		case "198.51.100.10:8443":
+			sawOld = true
+		}
+	}
+	if !sawNew {
+		t.Errorf("the moved control plane is not reachable outside the tunnel: %v", last)
+	}
+	if sawOld {
+		t.Errorf("the old control plane is still carved out after the move: %v", last)
+	}
+}
+
 // Absent means closed. A control plane that has never heard of this field must not be
 // asking every device to leak, so omission has to fall the safe way.
 func TestFailClosedDefaultsToClosed(t *testing.T) {
